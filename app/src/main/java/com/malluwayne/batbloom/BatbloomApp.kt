@@ -22,7 +22,7 @@ class BatbloomApp : Application() {
         super.onCreate()
         instance = this
         db = AppDatabase.create(this)
-        repo = Repository(db)
+        repo = Repository(db, appScope)
         prefs = Prefs(this)
         // A fresh process cannot have a live session, so a row still RUNNING was cut off (phone restart, app killed).
         // Closed mid-session (phone restart, app killed): undo the session's Do Not Disturb.

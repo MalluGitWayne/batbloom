@@ -25,17 +25,16 @@ class Prefs(context: Context) {
     val medsTab: StateFlow<Boolean> = _medsTab
     fun setMedsTab(on: Boolean) { sp.edit { putBoolean("meds_tab", on) }; _medsTab.value = on }
 
-    /** Mock test results as JSON (see [com.malluwayne.batbloom.stats.ExamPlan]). */
     /** Question sets logged with how many were right: same shape as mock tests, kept apart from them. */
     private val _mcqPractice = MutableStateFlow(sp.getString("mcq_practice", "[]")!!)
     val mcqPractice: StateFlow<String> = _mcqPractice
     fun setMcqPractice(json: String) { sp.edit { putString("mcq_practice", json) }; _mcqPractice.value = json }
 
+    /** Mock test results as JSON (see [com.malluwayne.batbloom.stats.ExamPlan]). */
     private val _mockTests = MutableStateFlow(sp.getString("mock_tests", "[]")!!)
     val mockTests: StateFlow<String> = _mockTests
     fun setMockTests(json: String) { sp.edit { putString("mock_tests", json) }; _mockTests.value = json }
 
-    /** The tip card on the Quit tab (hidden with its ✕, back on in Quit > Edit). */
     /** Home's cards: their order and which are hidden (ids in com.malluwayne.batbloom.ui.HomeCards). */
     private val _homeOrder = MutableStateFlow(sp.getString("home_order", "")!!.split(',').filter { it.isNotBlank() })
     val homeOrder: StateFlow<List<String>> = _homeOrder
@@ -49,6 +48,7 @@ class Prefs(context: Context) {
     private val _roundup = MutableStateFlow(sp.getBoolean("med_roundup", true))
     val roundup: StateFlow<Boolean> = _roundup
     fun setRoundup(on: Boolean) { sp.edit { putBoolean("med_roundup", on) }; _roundup.value = on }
+    /** The tip card on the Quit tab (hidden with its ✕, back on in Quit > Edit). */
     private val _quitTips = MutableStateFlow(sp.getBoolean("quit_tips", true))
     val quitTips: StateFlow<Boolean> = _quitTips
     fun setQuitTips(on: Boolean) { sp.edit { putBoolean("quit_tips", on) }; _quitTips.value = on }
@@ -274,6 +274,11 @@ class Prefs(context: Context) {
     private val _smokingSetup = MutableStateFlow(sp.getBoolean("smoking_setup", false))
     val smokingSetupDone: StateFlow<Boolean> = _smokingSetup
     fun setSmokingSetupDone() { sp.edit { putBoolean("smoking_setup", true) }; _smokingSetup.value = true }
+
+    /** The Sunday (yyyy-MM-dd) whose weekly summary was last sent or skipped, so each week is handled once. */
+    var lastWeeklySummary: String
+        get() = sp.getString("weekly_last", "")!!
+        set(v) { sp.edit { putString("weekly_last", v) } }
 
     /** Last low-stock warning, so it is sent once a day at most. */
     var lastStockWarning: String

@@ -30,11 +30,6 @@ class RulesTest {
         assertEquals(Stage.Bloom, stageFor(1f))
     }
 
-    @Test fun unlocking() {
-        assertTrue(Rules.canUnlock(150, 150, false))
-        assertFalse(Rules.canUnlock(149, 150, false))
-        assertFalse(Rules.canUnlock(999, 150, true))
-    }
 
     @Test fun formatMinutes() {
         assertEquals("25m", Rules.formatMinutes(25))

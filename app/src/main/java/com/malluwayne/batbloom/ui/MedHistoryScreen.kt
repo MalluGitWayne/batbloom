@@ -87,7 +87,9 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
         ) {
             item {
                 Text("History", style = MaterialTheme.typography.headlineMedium)
-                val (taken, due) = MedHistory.takenShare(shown.filter { !it.day.isBefore(today.minusDays(29)) })
+                val (taken, due) = remember(meds, schedule, all, filter, today) {
+                    MedHistory.adherence(meds, schedule, all, today.minusDays(29), java.time.LocalDateTime.now(zone), zone, filter)
+                }
                 Text(
                     if (due > 0) "Last 30 days: ${taken * 100 / due}% of scheduled doses taken" else "Every dose you log shows here",
                     color = Muted, fontSize = 13.sp,

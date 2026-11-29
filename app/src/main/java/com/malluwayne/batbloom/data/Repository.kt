@@ -9,12 +9,18 @@ import com.malluwayne.batbloom.quit.Doses
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import java.time.LocalDate
 
-class Repository(private val db: AppDatabase) {
+class Repository(private val db: AppDatabase, scope: kotlinx.coroutines.CoroutineScope) {
     private val quit = db.quit()
 
+    /**
+     * Finished sessions, newest first. Shared: Home, Focus, Stats, Garden and Exam all watch it, and each used to run
+     * its own query (and start empty) on every tab switch. The last list is kept for 5 seconds after the last watcher.
+     */
     val sessions: Flow<List<SessionEntity>> = db.sessions().finished()
+        .shareIn(scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), replay = 1)
     val allowedApps: Flow<Set<String>> = db.allowed().all().map { it.toSet() }
     val badges: Flow<List<BadgeEntity>> = quit.badges()
     /** Finished sessions; plants unlock as this grows. */
@@ -45,20 +51,13 @@ class Repository(private val db: AppDatabase) {
     suspend fun clearWilted() = db.sessions().clearWilted()
     suspend fun removeWilted(id: Long) = db.sessions().removeWilted(id)
     suspend fun failStaleRunning() = db.sessions().failStaleRunning()
-    suspend fun finishedSince(since: Long) = db.sessions().finishedSince(since)
 
     suspend fun setAllowed(pkg: String, allowed: Boolean) =
         if (allowed) db.allowed().add(AllowedAppEntity(pkg)) else db.allowed().remove(pkg)
-    suspend fun allowedNow(): Set<String> = db.allowed().allNow().toSet()
 
     // --- Doses ---
 
     suspend fun doseStatus(key: String): String? = quit.dose(key)?.status
-
-    /** Changes when a logged dose was taken (for when you tick it later than you took it). */
-    suspend fun setDoseTime(key: String, at: Long) {
-        quit.dose(key)?.let { quit.logDose(it.copy(actedAt = at)) }
-    }
 
     /**
      * Marks a dose Taken or Skipped ([status] null clears it). Taking a dose uses tablets from the stock;

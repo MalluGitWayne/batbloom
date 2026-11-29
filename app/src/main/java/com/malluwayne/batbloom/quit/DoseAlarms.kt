@@ -209,7 +209,23 @@ object DoseAlarms {
         com.malluwayne.batbloom.Notify.post(context, NOTIF_STOCK, n)
     }
 
+    private val badgeLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var badgeCheckWaiting = false
+
+    /**
+     * Awards any newly earned achievements. Reading every session and dose is the app's heaviest query, so calls that
+     * arrive while one is already waiting are dropped: the waiting one runs after them and sees the same data.
+     */
     suspend fun checkBadges(context: Context) {
+        if (badgeCheckWaiting) return
+        badgeCheckWaiting = true
+        badgeLock.withLock {
+            badgeCheckWaiting = false
+            awardNow(context)
+        }
+    }
+
+    private suspend fun awardNow(context: Context) {
         val a = app(context)
         val today = LocalDate.now(ZoneId.systemDefault())
         val new = a.repo.awardBadges(today, a.prefs.schedule.value, a.prefs.quitDate.value, a.repo.extraFacts(a.prefs, today))
@@ -265,7 +281,7 @@ class DoseReceiver : BroadcastReceiver() {
 /** Alarms are cleared by a reboot, an app update or a clock change: set the next one again. */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // Only the system broadcasts this receiver listens for (it is exported for them).
+        // Only the system broadcasts this receiver listens for.
         if (intent.action !in setOf(
                 Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             )

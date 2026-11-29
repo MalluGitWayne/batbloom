@@ -67,14 +67,11 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
     var open by rememberSaveable { mutableStateOf(false) }
     var confirmQuit by rememberSaveable { mutableStateOf(false) }
     val pal = LocalPalette.current
-    val HeroTeal = TabAccent.Quit.dark
+    val HeroTeal = TabAccent.Quit.color()
     val HeroText = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val HeroMuted = pal.muted
-    val bg = when {
-        pal.isLight -> listOf(Color(0xFFE3F4F0), Color(0xFFFFFFFF))
-        pal.night == Color(0xFF000000) -> listOf(Color(0xFF07211D), Color(0xFF0B0B10))
-        else -> listOf(Color(0xFF12302B), Color(0xFF1A1A20))
-    }
+    // A plain card like every other; the green lives in the text and the ring.
+    val bg = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer.let { listOf(it, it) }
     val track = HeroText.copy(alpha = 0.10f)
     val next = Milestones.next(sinceQuit)
     val reached = Milestones.reached(sinceQuit)
@@ -87,7 +84,7 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
     val chevron by animateFloatAsState(if (open) 180f else 0f, label = "chev")
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(bg))
             .clickable { open = !open }
             .animateContentSize()

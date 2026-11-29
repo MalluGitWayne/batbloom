@@ -38,14 +38,8 @@ data class CalendarData(
     val title: String,
     /** 0..1 per day; > 0 is drawn filled (stronger = fuller). Days of the current month (tests read these). */
     val level: Map<Int, Float>,
-    /** Days to flag with a red ring, current month. */
-    val flagged: Set<Int> = emptySet(),
     /** A day to ring in gold (the quit day), current month. */
     val special: Int? = null,
-    /** The same marks by date, for the rolling grid that can span months. */
-    val levelByDate: Map<LocalDate, Float> = emptyMap(),
-    val flaggedDates: Set<LocalDate> = emptySet(),
-    val specialDate: LocalDate? = null,
     val fill: Int,
     /** Value and label pairs shown beside the grid (or as a footer when narrow). */
     val figures: List<Pair<String, String>>,
@@ -64,11 +58,9 @@ object Calendars {
         var streak = 0
         while (d in days) { streak++; d = d.minusDays(1) }
         fun lv(m: Int) = if (goal > 0) (0.6f + 0.4f * (m.toFloat() / goal).coerceIn(0f, 1f)) else 1f
-        val allByDate = study.groupBy { Stats.dayOf(it.startedAt, zone) }.mapValues { (_, l) -> lv(l.sumOf { it.plannedMinutes }) }
         return CalendarData(
             ym, "Study",
             byDay.mapValues { (_, m) -> lv(m) },
-            levelByDate = allByDate,
             fill = 0xB9A3FF,
             figures = listOf(
                 "${byDay.size}" to (if (byDay.size == 1) "study day" else "study days"),
@@ -108,12 +100,9 @@ object Calendars {
             "$clean" to "clean in a row",
             "\u20B9" + "%,.0f".format(p.moneySaved) to "saved",
         )
-        val byDate = if (!started) emptyMap() else
-            generateSequence(quit) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.associateWith { 1f }
         return CalendarData(
             ym, "Smoke-free", level,
             special = if (YearMonth.from(quit) == ym) quit.dayOfMonth else null,
-            levelByDate = byDate, specialDate = quit,
             fill = 0x7FE3D0, figures = figures,
         )
     }
@@ -194,7 +183,6 @@ object Calendars {
                 c.drawCircle(cx, cy, radius, paint); paint.style = Paint.Style.FILL
             }
             when {
-                day in m.flagged -> ring(0xFFFF8A80.toInt())
                 day == m.special -> ring(0xFFFFD27F.toInt())
                 date == today && lv <= 0f -> ring(look.todayRing)
             }

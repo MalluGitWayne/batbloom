@@ -367,14 +367,13 @@ private fun Stepper(label: String, value: Int, min: Int, max: Int, step: Int, un
 @Composable
 private fun RunningView(s: State.Running) {
     val ctx = LocalContext.current
-    val now = rememberNow()
+    val now = rememberNow() + FocusEngine.clockOffset
     val sw = s.request.stopwatch
     val progress = if (sw) Rules.stopwatchGrowth(now - s.startAt) else Rules.progress(s.startAt, s.endAt, now)
     var confirm by remember { mutableStateOf(false) }
     var clockMode by remember { mutableStateOf(false) }
     if (clockMode) ClockMode(s, onExit = { clockMode = false })
     val hasUsage = remember { Device.hasUsageAccess(ctx) }
-    val reason by BatbloomApp.instance.prefs.quitReason.collectAsState()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -414,7 +413,7 @@ private fun RunningView(s: State.Running) {
 @Composable
 private fun BreakView(s: State.Break) {
     val ctx = LocalContext.current
-    val now = rememberNow()
+    val now = rememberNow() + FocusEngine.clockOffset
     Column(
         Modifier.fillMaxSize().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -434,7 +433,7 @@ private fun BreakView(s: State.Break) {
 @Composable
 private fun ResultView(s: State.Finished) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    androidx.compose.runtime.LaunchedEffect(s) { haptic.performHapticFeedback(if (s.success) androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm else androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) }
+    androidx.compose.runtime.LaunchedEffect(s) { if (FocusEngine.buzzedFor !== s) { FocusEngine.buzzedFor = s; haptic.performHapticFeedback(if (s.success) androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm else androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) } }
     Column(
         Modifier.fillMaxSize().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -497,7 +496,7 @@ private fun ClockMode(s: State.Running, onExit: () -> Unit) {
             }
             onDispose { view.keepScreenOn = false }
         }
-        val now = rememberNow()
+        val now = rememberNow() + FocusEngine.clockOffset
         val sw = s.request.stopwatch
         val minute = (now / 60_000).toInt()
         val dx = ((minute * 37) % 61 - 30).dp

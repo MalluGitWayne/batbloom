@@ -49,7 +49,7 @@ data class MedEntity(
  * One logged dose. [slot] is the scheduled dose ("2026-11-24T08:00"), or null for an as-needed dose
  * (several can be logged a day). [status] is TAKEN or SKIPPED.
  */
-@Entity(tableName = "med_log", indices = [Index(value = ["medId", "slot"], unique = true), Index("actedAt")])
+@Entity(tableName = "med_log", indices = [Index(value = ["medId", "slot"], unique = true), Index("actedAt"), Index("slot")])
 data class MedLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val medId: Long,
@@ -65,6 +65,7 @@ interface MedDao {
     @Update suspend fun update(m: MedEntity)
     @Query("DELETE FROM meds WHERE id = :id") suspend fun delete(id: Long)
     @Query("DELETE FROM med_log WHERE medId = :id") suspend fun deleteLogsFor(id: Long)
+    @Query("SELECT id FROM med_log WHERE medId = :id") suspend fun logIdsFor(id: Long): List<Long>
     @Query("SELECT * FROM meds ORDER BY archived, name COLLATE NOCASE") fun all(): Flow<List<MedEntity>>
     @Query("SELECT * FROM meds") suspend fun allNow(): List<MedEntity>
     @Query("SELECT * FROM meds WHERE id = :id") suspend fun get(id: Long): MedEntity?
@@ -74,13 +75,12 @@ interface MedDao {
     @Query("SELECT * FROM med_log WHERE medId = :medId AND slot = :slot") suspend fun logFor(medId: Long, slot: String): MedLogEntity?
     @Query("SELECT * FROM med_log WHERE id = :id") suspend fun logById(id: Long): MedLogEntity?
     @Query("DELETE FROM med_log WHERE id = :id") suspend fun deleteLog(id: Long)
-    @Query("UPDATE med_log SET actedAt = :at WHERE id = :id") suspend fun setLogTime(id: Long, at: Long)
     @Query("SELECT * FROM med_log WHERE actedAt >= :since OR slot >= :sinceSlot ORDER BY actedAt DESC") fun logsSince(since: Long, sinceSlot: String): Flow<List<MedLogEntity>>
     @Query("SELECT * FROM med_log WHERE slot IN (:slots)") suspend fun logsForSlots(slots: List<String>): List<MedLogEntity>
     @Query("SELECT * FROM med_log WHERE medId = :medId ORDER BY actedAt DESC LIMIT :limit") fun history(medId: Long, limit: Int): Flow<List<MedLogEntity>>
-    /** Scheduled logs of one medication with slots in [from, to) ("2026-11-01" to "2026-12-01"). */
     /** Every log acted on since [since], newest first (the History screen). */
     @Query("SELECT * FROM med_log WHERE actedAt >= :since ORDER BY actedAt DESC") fun logsAfter(since: Long): Flow<List<MedLogEntity>>
+    /** Scheduled logs of one medication with slots in [from, to) ("2026-11-01" to "2026-12-01"). */
     @Query("SELECT * FROM med_log WHERE medId = :medId AND slot >= :from AND slot < :to") fun logsInRange(medId: Long, from: String, to: String): Flow<List<MedLogEntity>>
     @Query("SELECT * FROM med_log WHERE status = 'TAKEN' AND slot IS NOT NULL") suspend fun takenScheduled(): List<MedLogEntity>
 }

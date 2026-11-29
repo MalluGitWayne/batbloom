@@ -16,7 +16,6 @@ object Rules {
         return ((now - startAt).toFloat() / (endAt - startAt)).coerceIn(0f, 1f)
     }
 
-    fun canUnlock(balance: Int, cost: Int, alreadyOwned: Boolean): Boolean = !alreadyOwned && balance >= cost
 
     /** Stopwatch sessions: the longest run (it stops itself here) and when the plant is in full bloom. */
     const val STOPWATCH_MAX_MINUTES = 180

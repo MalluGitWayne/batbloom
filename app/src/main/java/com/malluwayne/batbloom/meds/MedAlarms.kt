@@ -35,6 +35,7 @@ object Meds {
     }
 
     suspend fun delete(context: Context, id: Long) {
+        dao(context).logIdsFor(id).forEach { StockShort.take(context, "m$it") }
         dao(context).deleteLogsFor(id); dao(context).delete(id)
         MedAlarms.scheduleNext(context)
     }
@@ -44,11 +45,11 @@ object Meds {
         MedAlarms.scheduleNext(context)
     }
 
-    /** Changes the supply and returns how much it really changed (it stops at 0). */
-    private suspend fun adjustStock(context: Context, medId: Long, change: Double): Double {
+    /** Changes the supply and returns how much it really changed (it stops at 0); null when it isn't counted. */
+    private suspend fun adjustStock(context: Context, medId: Long, change: Double): Double? {
         if (change == 0.0) return 0.0
-        val m = dao(context).get(medId) ?: return 0.0
-        if (m.stock < 0) return 0.0
+        val m = dao(context).get(medId) ?: return null
+        if (m.stock < 0) return null
         val left = (m.stock + change).coerceAtLeast(0.0)
         dao(context).setStock(medId, left)
         if (change < 0) warnLowStock(context, m.copy(stock = left))
@@ -57,7 +58,8 @@ object Meds {
 
     /** Takes [qty] off for log [logId], noting any part the supply couldn't cover so undo won't give it back. */
     private suspend fun takeOff(context: Context, medId: Long, logId: Long, qty: Double) {
-        val applied = adjustStock(context, medId, -qty)
+        // No note when the supply isn't counted: there's nothing to give back later, and notes would pile up.
+        val applied = adjustStock(context, medId, -qty) ?: return
         StockShort.put(context, "m$logId", qty + applied)
     }
 
@@ -126,8 +128,6 @@ object Meds {
         takeOff(context, m.id, logId, qty)
         changed(context)
     }
-
-    suspend fun setTime(context: Context, logId: Long, at: Long) = dao(context).setLogTime(logId, at)
 
     /** Scheduled doses at [at] that are not logged yet. */
     suspend fun openAt(context: Context, at: LocalDateTime): List<MedDose> {
@@ -259,13 +259,13 @@ object MedAlarms {
         stopReminding(context, at)
     }
 
+    /** The next dose for a widget: its button label, the tap that logs it, its name and its time. */
+    data class WidgetDose(val label: String, val intent: PendingIntent, val name: String, val at: LocalDateTime)
+
     /**
      * The widget's dose button: today's earliest unlogged dose, varenicline or any medication, whatever the time.
      * For medications one tap logs everything open at that time.
      */
-    /** The next dose for a widget: its button label, the tap that logs it, its name and its time. */
-    data class WidgetDose(val label: String, val intent: PendingIntent, val name: String, val at: LocalDateTime)
-
     suspend fun widgetDose(context: Context): WidgetDose? {
         val a = app(context)
         val zone = ZoneId.systemDefault()

@@ -37,14 +37,9 @@ class StatsTest {
         assertEquals(75, st.todayMinutes)
         // Week starts Monday 23 Nov: today, -1 (Tue), -2 (Mon)
         assertEquals(75 + 30 + 10, st.weekMinutes)
-        assertEquals(295, st.allMinutes)
         assertEquals(3, st.streakDays)
         assertEquals(6, st.completed)
-        assertEquals(1, st.failed)
-        assertEquals(86, st.successRate)
         assertEquals(50, st.fmgeTodayMinutes)
-        assertEquals(7, st.last7.size)
-        assertEquals(today to 75, st.last7.last())
     }
 
     @Test fun streakCountsFromYesterdayWhenTodayIsEmpty() {

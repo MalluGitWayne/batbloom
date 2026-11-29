@@ -26,4 +26,6 @@ fi
 ./gradlew --no-daemon assembleRelease
 cp app/build/outputs/apk/release/app-release.apk "Batbloom-$VERSION.apk"
 gh release create "v$VERSION" "Batbloom-$VERSION.apk" --repo MalluGitWayne/batbloom --title "Batbloom $VERSION" --notes "$NOTES"
+# The APK now lives on GitHub: no copy is kept here (they added up to 147 MB).
+rm -f "Batbloom-$VERSION.apk"
 echo "Published v$VERSION"

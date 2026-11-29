@@ -24,12 +24,10 @@ interface SessionDao {
     @Query("UPDATE sessions SET status = 'FAILED', endedAt = startedAt, failReason = 'interrupted' WHERE status = 'RUNNING'")
     suspend fun failStaleRunning()
     @Query("SELECT * FROM sessions WHERE status != 'RUNNING' ORDER BY startedAt DESC") fun finished(): Flow<List<SessionEntity>>
-    @Query("SELECT * FROM sessions WHERE status != 'RUNNING' AND startedAt >= :since") suspend fun finishedSince(since: Long): List<SessionEntity>
 }
 
 @Dao
 interface UnlockDao {
-    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(u: UnlockEntity)
     @Query("SELECT * FROM unlocks") fun all(): Flow<List<UnlockEntity>>
 }
 
@@ -38,7 +36,6 @@ interface AllowedDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun add(a: AllowedAppEntity)
     @Query("DELETE FROM allowed_apps WHERE packageName = :pkg") suspend fun remove(pkg: String)
     @Query("SELECT packageName FROM allowed_apps") fun all(): Flow<List<String>>
-    @Query("SELECT packageName FROM allowed_apps") suspend fun allNow(): List<String>
 }
 
 @Database(
@@ -47,9 +44,9 @@ interface AllowedDao {
         DoseLogEntity::class, BadgeEntity::class,
         MedEntity::class, MedLogEntity::class,
     ],
-    version = 4,
-    // v3 -> v4 only adds the medication tables.
-    autoMigrations = [androidx.room.AutoMigration(from = 3, to = 4)],
+    version = 5,
+    // v3 -> v4 only adds the medication tables; v4 -> v5 only adds two indexes (sessions by start, logs by slot).
+    autoMigrations = [androidx.room.AutoMigration(from = 3, to = 4), androidx.room.AutoMigration(from = 4, to = 5)],
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

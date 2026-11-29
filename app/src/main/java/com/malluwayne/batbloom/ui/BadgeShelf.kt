@@ -110,41 +110,6 @@ private fun rememberAchievements(
     }
 }
 
-/** On the Quit tab: score, the latest achievements and the next one coming, with a link to all of them. */
-@Composable
-fun BadgeShelf(earnedAt: Map<String, Long>, schedule: DoseSchedule, quit: LocalDate?, sessions: List<SessionEntity>, doses: List<DoseLogEntity>) {
-    val s = rememberAchievements(earnedAt, schedule, quit, sessions, doses)
-    var open by remember { mutableStateOf<Badge?>(null) }
-    val quitBadges = Badges.all.filter { it.group == Badges.QUIT }
-    val latest = quitBadges.filter { it.id in earnedAt }.sortedByDescending { earnedAt[it.id] }.take(4)
-    val next = quitBadges.filter { it.id !in earnedAt }.minByOrNull { Badges.dueDate(it.id, schedule, quit) ?: LocalDate.MAX }
-    SectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Achievements", style = MaterialTheme.typography.titleMedium)
-                Text("${s.earnedIds.size} of ${Badges.all.size} · ${Badges.points(s.earnedIds)} pts", color = Muted, fontSize = 13.sp)
-            }
-            TextButton({ Nav.tab.value = 1; Nav.garden.value = 2 }) { Text("See all ›") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-            latest.forEach { b ->
-                Column(Modifier.weight(1f).clickable { open = b }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Emblem(b, true, 64.dp)
-                    Text(b.title.replace(" smoke-free", ""), fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 12.sp)
-                }
-            }
-            next?.let { b ->
-                Column(Modifier.weight(1f).clickable { open = b }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Emblem(b, false, 64.dp, s.ratio(b))
-                    Text("Next: " + b.title.replace(" smoke-free", ""), fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 12.sp, color = Muted)
-                }
-            }
-            repeat((4 - latest.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
-        }
-    }
-    open?.let { b -> AchievementDialog(b, s) { open = null } }
-}
-
 /** The Achievements page (Garden tab): score, tiers, what's close, and every achievement by group. */
 @Composable
 fun AchievementsScreen(modifier: Modifier) {
@@ -165,29 +130,29 @@ fun AchievementsScreen(modifier: Modifier) {
         // Score card
         Box(
             Modifier.fillMaxWidth().background(
-                Brush.linearGradient(listOf(Color(0xFF2B2560), Color(0xFF16183A), Color(0xFF0E1026))), RoundedCornerShape(24.dp),
+                MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp),
             ).padding(18.dp),
         ) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("SCORE", color = Color(0xFFB9C8FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                        CountUpText(Badges.points(earned), "", MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black), Color.White, " pts")
-                        Text("${earned.size} of ${Badges.all.size} unlocked", color = Color(0xFFCBD2F0), fontSize = 13.sp)
+                        Text("Score", color = Lavender, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        CountUpText(Badges.points(earned), "", MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black), MaterialTheme.colorScheme.onSurface, " pts")
+                        Text("${earned.size} of ${Badges.all.size} unlocked", color = Muted, fontSize = 13.sp)
                     }
                     val top = Badges.all.filter { it.id in earned }.maxWithOrNull(compareBy<Badge> { it.tier.ordinal }.thenBy { s.earnedAt[it.id] ?: 0 })
                     if (top != null) Emblem(top, true, 92.dp, animate = true)
                 }
                 Spacer(Modifier.height(12.dp))
-                Meter(Badges.points(earned).toFloat() / Badges.maxPoints, Color(0xFFF5C542))
+                Meter(Badges.points(earned).toFloat() / Badges.maxPoints, Lavender)
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Tier.entries.forEach { t ->
                         val have = Badges.all.count { it.tier == t && it.id in earned }
                         val total = Badges.all.count { it.tier == t }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("$have/$total", color = tierColor(t), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(t.label, color = Color(0xFF9AA3C7), fontSize = 11.sp)
+                            Text("$have/$total", color = tierText(t), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(t.label, color = Muted, fontSize = 11.sp)
                         }
                     }
                 }

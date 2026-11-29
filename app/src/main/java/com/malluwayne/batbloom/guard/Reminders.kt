@@ -33,13 +33,27 @@ object Reminders {
     const val ACTION_MILESTONE = "batbloom.MILESTONE"
     const val ACTION_BACKUP = "batbloom.AUTO_BACKUP"
     const val ACTION_WEEKLY = "batbloom.WEEKLY"
+    const val CH_WEEKLY = "weekly"
     private const val CH_MILESTONE = "milestones"
     private const val NOTIF_STUDY = 40
 
     private fun app(c: Context) = c.applicationContext as BatbloomApp
 
+    /**
+     * When the next weekly summary is due: the last Sunday 7 PM if that week's wasn't handled ([lastSent] is that
+     * Sunday's date) and less than a day has passed, otherwise the coming Sunday 7 PM.
+     */
+    fun weeklyAt(now: ZonedDateTime, lastSent: String): ZonedDateTime {
+        val last = now.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SUNDAY))
+            .toLocalDate().atTime(19, 0).atZone(now.zone).let { if (it.isAfter(now)) it.minusWeeks(1) else it }
+        return if (lastSent != last.toLocalDate().toString() && now.isBefore(last.plusDays(1))) last else last.plusWeeks(1)
+    }
+
     fun ensureChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_WEEKLY, "Weekly summary", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Sunday evening: your focus, doses and cravings against last week"
+        })
         nm.createNotificationChannel(NotificationChannel(CH_GUARD, "Time Guard", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "When an app passes its daily limit"
         })
@@ -73,13 +87,13 @@ object Reminders {
             val at = now.toLocalDate().atTime(3, 0).atZone(now.zone).let { if (it.isAfter(now)) it else it.plusDays(1) }
             am.setInexactRepeating(AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), AlarmManager.INTERVAL_DAY, backup)
         } else am.cancel(backup)
-        // Weekly summary: Sundays at 7 PM (a fixed time, so setting it again doesn't move it).
+        // Weekly summary: Sundays at 7 PM, one alarm at a time (set again after each one). If this week's hasn't
+        // gone out yet and it's still within a day of Sunday evening, it's due now rather than next week: this runs
+        // on every app start, and must not push a summary that is merely late into next week.
         val weekly = pi(c, ACTION_WEEKLY, 207)
         if (prefs.weekly.value) {
-            val now = ZonedDateTime.now()
-            var at = now.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY)).toLocalDate().atTime(19, 0).atZone(now.zone)
-            if (!at.isAfter(now)) at = at.plusWeeks(1)
-            am.setInexactRepeating(AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), AlarmManager.INTERVAL_DAY * 7, weekly)
+            val at = weeklyAt(ZonedDateTime.now(), prefs.lastWeeklySummary)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), weekly)
         } else am.cancel(weekly)
         // FMGE reminder: once a day at the chosen time.
         val study = pi(c, ACTION_FMGE, 201)
@@ -251,12 +265,14 @@ suspend fun Reminders.notifyWeekly(c: Context) {
         com.malluwayne.batbloom.stats.Weekly.focusMinutes(sessions, today.minusDays(13), today.minusDays(7), zone),
         taken, due, cravings.takeLast(7).sum(), cravings.take(7).sum(),
     )
+    // Nothing happened this week or last: no summary.
+    if (w.focusMinutes == 0 && w.lastFocusMinutes == 0 && w.dosesDue == 0 && w.cravings == 0 && w.lastCravings == 0) return
     val lines = com.malluwayne.batbloom.stats.Weekly.lines(w)
     val open = PendingIntent.getActivity(
         c, 208, Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_STATS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    val n = NotificationCompat.Builder(c, "study")
+    val n = NotificationCompat.Builder(c, Reminders.CH_WEEKLY)
         .setSmallIcon(R.drawable.ic_stat_bloom)
         .setContentTitle(com.malluwayne.batbloom.stats.Weekly.title(w))
         .setContentText(lines.first())
@@ -277,7 +293,15 @@ class ReminderReceiver : BroadcastReceiver() {
                     Reminders.ACTION_GUARD -> Reminders.checkGuard(context)
                     Reminders.ACTION_FMGE -> { Reminders.notifyStudy(context); Reminders.scheduleAll(context) }
                     Reminders.ACTION_BACKUP -> com.malluwayne.batbloom.data.AutoBackup.runIfDue(context)
-                    Reminders.ACTION_WEEKLY -> Reminders.notifyWeekly(context)
+                    Reminders.ACTION_WEEKLY -> {
+                        // Marked first, so the alarm set below is next Sunday's even if posting fails.
+                        val now = ZonedDateTime.now()
+                        val sunday = now.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SUNDAY)).toLocalDate()
+                            .let { if (now.toLocalDate() == it && now.hour < 19) it.minusWeeks(1) else it }
+                        app.prefs.lastWeeklySummary = sunday.toString()
+                        Reminders.notifyWeekly(context)
+                        Reminders.scheduleAll(context)
+                    }
                     Reminders.ACTION_MILESTONE -> {
                         Reminders.notifyMilestone(context)
                         Reminders.scheduleMilestone(context)

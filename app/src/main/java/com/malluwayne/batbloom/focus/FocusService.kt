@@ -126,8 +126,13 @@ class FocusService : Service() {
 
     private fun tick() {
         val now = now()
+        val offset = now - System.currentTimeMillis()
+        // The phone's time was changed: the notification and widget countdowns are redrawn against the new time.
+        val clockMoved = kotlin.math.abs(offset - FocusEngine.clockOffset) > 2_000
+        FocusEngine.clockOffset = offset
+        if (clockMoved) { showOngoing(); lastWidget = now; BloomWidget.refresh(this) }
         // The widget's plant grows with the timer: redraw it once a minute.
-        if (now - lastWidget >= 60_000) { lastWidget = now; BloomWidget.refresh(this) }
+        if (now - lastWidget >= 60_000) { lastWidget = now; BloomWidget.refreshBloom(this) }
         when (val s = FocusEngine.state.value) {
             is State.Break -> if (now >= s.endAt) startRound(s.request, s.nextRound, s.blooms)
             is State.Running -> {
@@ -136,7 +141,8 @@ class FocusService : Service() {
                     return
                 }
                 val rd = reader ?: return
-                val pkg = rd.poll(now)
+                // Usage events carry the phone's own clock, so they're asked for by it (not the session's clock).
+                val pkg = rd.poll(System.currentTimeMillis())
                 val policy = AllowPolicy(packageName, systemAllowed, userAllowed)
                 val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
                 when (val v = guard.update(pkg, pkg?.let(policy::isAllowed) ?: true, interactive, now)) {
@@ -221,6 +227,7 @@ class FocusService : Service() {
         // However the session ended, Do Not Disturb goes back to how it was.
         if (!FocusEngine.isActive) Dnd.restore(this)
         FocusEngine.alarmTick = null
+        FocusEngine.clockOffset = 0L
         scope.cancel()
         super.onDestroy()
     }
@@ -260,7 +267,7 @@ class FocusService : Service() {
             .setSmallIcon(R.drawable.ic_stat_bloom)
             .setContentTitle(title)
             .setContentText(text)
-            .setWhen(endAt)
+            .setWhen(System.currentTimeMillis() + (endAt - now()))
             .setShowWhen(true)
             .setUsesChronometer(true)
             .setChronometerCountDown((FocusEngine.state.value as? State.Running)?.request?.stopwatch != true)

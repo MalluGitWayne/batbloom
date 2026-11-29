@@ -58,7 +58,6 @@ object TabIds {
     const val MEDS = 3
     const val SETTINGS = 4
     const val EXAM = 5
-    const val HOME = 6
 }
 
 /** Today at a glance: focus, the next dose, smoke-free time, the exam and achievements. Each card opens its tab. */

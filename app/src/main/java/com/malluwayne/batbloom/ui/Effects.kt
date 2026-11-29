@@ -74,7 +74,7 @@ fun StagePulse(key: Any, modifier: Modifier, color: Color) {
     }
 }
 
-/** Counts a number up from 0 (for coins earned). */
+/** Counts a number up from 0 (the Awards score). */
 @Composable
 fun CountUpText(target: Int, prefix: String, style: TextStyle, color: Color, suffix: String = "") {
     var shown by remember { mutableIntStateOf(0) }

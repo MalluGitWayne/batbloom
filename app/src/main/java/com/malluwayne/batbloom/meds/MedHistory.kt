@@ -61,10 +61,27 @@ object MedHistory {
         return (medEntries + courseEntries).sortedWith(compareByDescending<HistoryEntry> { it.day }.thenByDescending { it.scheduled ?: it.actedAt })
     }
 
-    /** Taken and due among scheduled doses (as-needed ones don't count toward "taken on time"). */
-    fun takenShare(entries: List<HistoryEntry>): Pair<Int, Int> {
-        val scheduled = entries.filter { it.scheduled != null }
-        return scheduled.count { it.status == DoseStatus.TAKEN } to scheduled.size
+    /**
+     * Of the scheduled doses that came due from [from] up to [now], how many were taken: (taken, due). Doses never
+     * logged count as due, so ignoring reminders lowers the share. As-needed doses aren't counted. [name] narrows it
+     * to one medication (or [VARENICLINE]).
+     */
+    fun adherence(
+        meds: List<MedEntity>, schedule: DoseSchedule, entries: List<HistoryEntry>,
+        from: LocalDate, now: LocalDateTime, zone: ZoneId, name: String? = null,
+    ): Pair<Int, Int> {
+        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(now.toLocalDate()) }.toList()
+        val wanted = meds.filter { name == null || it.name == name }
+        val medDue = if (name == VARENICLINE) 0 else days.sumOf { d -> MedSchedule.dosesOn(wanted, d).count { !it.at.isAfter(now) } }
+        val courseDue = if (name == null || name == VARENICLINE) {
+            days.sumOf { d -> schedule.slotsOn(d).count { !schedule.timeOf(it, zone).toLocalDateTime().isAfter(now) } }
+        } else 0
+        val due = medDue + courseDue
+        val taken = entries.count {
+            it.status == DoseStatus.TAKEN && it.scheduled != null && !it.day.isBefore(from) && (name == null || it.name == name)
+        }
+        // Archived medications' old doses aren't in the schedule any more: never show more taken than due.
+        return taken.coerceAtMost(due) to due
     }
 
     private val csvDate = DateTimeFormatter.ofPattern("yyyy-MM-dd")

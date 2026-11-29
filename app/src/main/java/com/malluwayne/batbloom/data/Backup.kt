@@ -78,6 +78,7 @@ object Backup {
             }
         }
         (b.prefs[DND_KEY] as? Boolean)?.let { com.malluwayne.batbloom.focus.Dnd.setEnabled(context, it) }
+        com.malluwayne.batbloom.meds.StockShort.clear(context)
     }
 
     // --- JSON (pure, unit tested) ---

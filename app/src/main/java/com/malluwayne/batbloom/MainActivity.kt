@@ -98,7 +98,6 @@ class MainActivity : ComponentActivity() {
             ACTION_STATS -> { Nav.tab.value = 1; Nav.garden.value = 1 }
             ACTION_AWARDS -> { Nav.tab.value = 1; Nav.garden.value = 2 }
             ACTION_MEDS -> Nav.tab.value = 3
-            ACTION_EXAM -> Nav.tab.value = Tab.Exam.ordinal
             ACTION_BREATHE -> { Nav.tab.value = Tab.Quit.ordinal; Nav.breathe.value = true }
             ACTION_OPEN_FOCUS -> Nav.tab.value = Tab.Focus.ordinal
             ACTION_FMGE -> {
@@ -120,7 +119,6 @@ class MainActivity : ComponentActivity() {
         const val ACTION_STATS = "batbloom.STATS"
         const val ACTION_AWARDS = "batbloom.AWARDS"
         const val ACTION_MEDS = "batbloom.MEDS"
-        const val ACTION_EXAM = "batbloom.EXAM"
         const val ACTION_BREATHE = "batbloom.BREATHE"
         const val ACTION_OPEN_FOCUS = "batbloom.OPEN_FOCUS"
         const val EXTRA_SUBJECT = "subject"
@@ -148,7 +146,7 @@ object Starter {
 
 }
 
-/** Which tab is showing, and whether the shop is open. Widgets and notifications switch tabs through this. */
+/** Which tab is showing. Widgets and notifications switch tabs through this. */
 object Nav {
     val tab = MutableStateFlow(6) // Home
     /** Inside the Garden tab: 0 = garden, 1 = stats. */

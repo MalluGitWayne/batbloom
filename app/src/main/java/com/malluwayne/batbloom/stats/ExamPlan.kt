@@ -16,7 +16,7 @@ data class MockTest(
 
 private fun pct(s: Int, t: Int) = if (t <= 0) 0 else (s * 100 + t / 2) / t
 
-/** Mock tests, daily MCQ counts and the weekly study plan for the Exam tab. Pure, unit tested. */
+/** Mock tests, daily MCQ counts, practice accuracy and study pace for the Exam tab. Pure, unit tested. */
 object ExamPlan {
     /** FMGE pass mark: 150 out of 300. */
     const val PASS_PERCENT = 50

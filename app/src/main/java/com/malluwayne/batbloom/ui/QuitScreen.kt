@@ -88,10 +88,6 @@ fun QuitScreen(modifier: Modifier) {
     val setupDone by prefs.smokingSetupDone.collectAsState()
     val reason by prefs.quitReason.collectAsState()
     val treat by prefs.treat.collectAsState()
-    val schedule by prefs.schedule.collectAsState()
-    val doses by app.repo.doses.collectAsState(emptyList())
-    val badges by app.repo.badges.collectAsState(emptyList())
-    val sessions by app.repo.sessions.collectAsState(emptyList())
     val nowMs = rememberNow(30_000)
     val zone = ZoneId.systemDefault()
     val now = Instant.ofEpochMilli(nowMs).atZone(zone)
@@ -253,7 +249,6 @@ fun QuitScreen(modifier: Modifier) {
             }
         }
 
-        BadgeShelf(badges.associate { it.id to it.earnedAt }, schedule, quit, sessions, doses)
         Spacer(Modifier.height(8.dp))
     }
 

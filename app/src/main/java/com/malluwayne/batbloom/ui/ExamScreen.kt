@@ -134,13 +134,13 @@ fun ExamScreen(modifier: Modifier) {
         // Countdown
         Box(
             Modifier.fillMaxWidth().background(
-                Brush.linearGradient(listOf(Color(0xFF1F3B4D), Color(0xFF16213A), Color(0xFF0E1026))), RoundedCornerShape(24.dp),
+                MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp),
             ).clickable { settings = true }.padding(20.dp),
         ) {
             val e = exam
             if (e == null) Column {
-                Text("When is your exam?", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                Text("Set the date to see a countdown and whether your pace will cover every subject in time.", color = Color(0xFFCBD2F0), fontSize = 13.sp)
+                Text("When is your exam?", style = MaterialTheme.typography.titleLarge)
+                Text("Set the date to see a countdown and whether your pace will cover every subject in time.", color = Muted, fontSize = 13.sp)
                 Button({ settings = true }, Modifier.padding(top = 10.dp)) { Text("Set exam date") }
             } else {
                 val days = ChronoUnit.DAYS.between(today, e)
@@ -148,21 +148,21 @@ fun ExamScreen(modifier: Modifier) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             when { days > 0 -> "$days"; days == 0L -> "Today"; else -> "Done" },
-                            color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Black,
+                            fontSize = 52.sp, fontWeight = FontWeight.Black,
                         )
                         Text(
                             when { days > 1 -> "days to FMGE"; days == 1L -> "day to FMGE"; days == 0L -> "Exam day. Good luck!"; else -> "Exam was ${-days} days ago" },
-                            color = Color(0xFFCBD2F0),
+                            color = Muted,
                         )
-                        Text(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy").format(e), color = Color(0xFF8FA3C7), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy").format(e), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                     if (days > 0) {
                         val weeks = days / 7
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("$weeks", color = Color(0xFF7FE3D0), fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Text("weeks", color = Color(0xFF8FA3C7), fontSize = 12.sp)
+                            Text("$weeks", color = Lavender, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Text("weeks", color = Muted, fontSize = 12.sp)
                             val untouched = subjects.count { it.minutes == 0 }
-                            if (untouched > 0) Text("$untouched subjects\nnot started", color = Color(0xFFFFC56B), fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.padding(top = 6.dp))
+                            if (untouched > 0) Text("$untouched subjects\nnot started", color = Gold, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
                 }

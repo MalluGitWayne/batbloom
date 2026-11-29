@@ -13,13 +13,8 @@ import java.time.temporal.TemporalAdjusters
 data class StatsSummary(
     val todayMinutes: Int,
     val weekMinutes: Int,
-    val allMinutes: Int,
-    /** Oldest first, 7 entries ending today. */
-    val last7: List<Pair<LocalDate, Int>>,
     val fmgeTodayMinutes: Int,
     val completed: Int,
-    val failed: Int,
-    val successRate: Int,
     val streakDays: Int,
     /** Longest run of days with a bloom, ever. */
     val bestStreak: Int = 0,
@@ -33,7 +28,6 @@ object Stats {
 
     fun compute(sessions: List<SessionEntity>, today: LocalDate, zone: ZoneId): StatsSummary {
         val done = sessions.filter { it.status == Status.DONE }
-        val failed = sessions.count { it.status == Status.FAILED }
         val byDay = done.groupBy { dayOf(it.startedAt, zone) }.mapValues { (_, l) -> l.sumOf { it.plannedMinutes } }
         val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val thisWeek = done.filter { !dayOf(it.startedAt, zone).isBefore(weekStart) && !dayOf(it.startedAt, zone).isAfter(today) }
@@ -43,16 +37,11 @@ object Stats {
         var streak = 0
         while (byDay.containsKey(day)) { streak++; day = day.minusDays(1) }
 
-        val total = done.size + failed
         return StatsSummary(
             todayMinutes = byDay[today] ?: 0,
             weekMinutes = thisWeek.sumOf { it.plannedMinutes },
-            allMinutes = done.sumOf { it.plannedMinutes },
-            last7 = (6 downTo 0).map { today.minusDays(it.toLong()) }.map { it to (byDay[it] ?: 0) },
             fmgeTodayMinutes = done.filter { it.tag == Tags.FMGE && dayOf(it.startedAt, zone) == today }.sumOf { it.plannedMinutes },
             completed = done.size,
-            failed = failed,
-            successRate = if (total == 0) 0 else (done.size * 100 + total / 2) / total,
             streakDays = streak,
             bestStreak = bestRun(byDay.keys),
         )

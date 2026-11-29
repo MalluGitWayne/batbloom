@@ -55,7 +55,7 @@ class ScreensTest {
     @Test fun gardenAndAwardsOpenFromHome() {
         rule.onNodeWithText("Garden").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Awards").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("SCORE").assertIsDisplayed()
+        rule.onNodeWithText("Score").assertIsDisplayed()
     }
 
     @Test fun examQuestionCounterAdds() {

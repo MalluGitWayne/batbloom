@@ -184,11 +184,35 @@ class ExtrasTest {
         val v = e.first { it.medId == null }
         assertEquals(start.atTime(8, 0), v.scheduled)
         assertEquals(5L, v.minutesLate)
-        assertEquals(2 to 3, com.malluwayne.batbloom.meds.MedHistory.takenShare(e)) // the as-needed dose isn't counted
+        // Share taken counts every dose that came due, logged or not: Metformin twice a day over two days = 4 due,
+        // of which one was taken (one skipped, two never logged). The as-needed dose isn't counted.
+        val twice = m.copy(times = "08:00*1;20:00*1")
+        val quitOff = DoseSchedule(start = start.plusDays(100)) // no varenicline doses in range
+        assertEquals(1 to 4, com.malluwayne.batbloom.meds.MedHistory.adherence(
+            listOf(twice), quitOff, e, start, start.plusDays(1).atTime(23, 0), zone, "Metformin"))
+        assertEquals(0 to 0, com.malluwayne.batbloom.meds.MedHistory.adherence(
+            listOf(twice), quitOff, e, start, start.plusDays(1).atTime(23, 0), zone, "Nothing"))
         val csv = com.malluwayne.batbloom.meds.MedHistory.csv(e).lines()
         assertEquals("Date,Medication,Dose,Status,Scheduled,Taken at", csv[0])
         assertTrue(csv.any { it.contains("Skipped,08:00,") })
         assertTrue(csv.any { it.contains("as needed") })
+    }
+
+    @Test fun weeklySummaryTiming() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val sunday = LocalDate.of(2026, 11, 29) // a Sunday
+        fun at(d: LocalDate, h: Int, m: Int = 0) = d.atTime(h, m).atZone(zone)
+        val w = com.malluwayne.batbloom.guard.Reminders
+        // Before 7 PM on Sunday: tonight
+        assertEquals(at(sunday, 19), w.weeklyAt(at(sunday, 10), ""))
+        // The app starts at 7:05 PM before the alarm was delivered: still this week's, not next week's
+        assertEquals(at(sunday, 19), w.weeklyAt(at(sunday, 19, 5), sunday.minusWeeks(1).toString()))
+        // Already sent this week: next Sunday
+        assertEquals(at(sunday.plusWeeks(1), 19), w.weeklyAt(at(sunday, 19, 5), sunday.toString()))
+        // More than a day late (phone was off): skip to next Sunday rather than a stale summary midweek
+        assertEquals(at(sunday.plusWeeks(1), 19), w.weeklyAt(at(sunday.plusDays(2), 9), ""))
+        // Midweek, last one sent: the coming Sunday
+        assertEquals(at(sunday, 19), w.weeklyAt(at(sunday.minusDays(3), 9), sunday.minusWeeks(1).toString()))
     }
 
     @Test fun pdfRows() {

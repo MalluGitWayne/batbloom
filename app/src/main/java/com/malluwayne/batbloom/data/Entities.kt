@@ -1,6 +1,7 @@
 package com.malluwayne.batbloom.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 object Status {
@@ -9,7 +10,7 @@ object Status {
     const val FAILED = "FAILED"
 }
 
-@Entity(tableName = "sessions")
+@Entity(tableName = "sessions", indices = [Index("startedAt")])
 data class SessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val startedAt: Long,

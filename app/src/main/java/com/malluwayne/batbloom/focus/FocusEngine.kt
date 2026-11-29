@@ -7,6 +7,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The live session, shared by the service, the UI and the widget. Lives as long as the process. */
 object FocusEngine {
+    /**
+     * How far the session's clock is from the phone's clock, in ms. The service times sessions on the phone's uptime,
+     * so its start and end times stop matching the wall clock if the time is changed mid-session. Countdowns add this
+     * to the current time to stay right. 0 when no session runs or the clock hasn't been touched.
+     */
+    @Volatile var clockOffset: Long = 0L
+
+    /** The result that already gave its buzz, so coming back to the screen doesn't buzz again. */
+    @Volatile var buzzedFor: State.Finished? = null
+
+    /** The current time on the session's clock: compare this, not System.currentTimeMillis(), with startAt and endAt. */
+    fun now(): Long = System.currentTimeMillis() + clockOffset
+
     data class Request(
         val minutes: Int,
         val tag: String,

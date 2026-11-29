@@ -55,12 +55,6 @@ data class DoseSchedule(
     /** The first dose strictly after [now]. */
     fun nextSlot(now: ZonedDateTime): DoseSlot? =
         slotsFrom(now.toLocalDate()).firstOrNull { timeOf(it, now.zone).isAfter(now) }
-
-    /** The most recent dose at or before [now]. */
-    fun lastSlot(now: ZonedDateTime): DoseSlot? {
-        val days = listOf(now.toLocalDate().minusDays(1), now.toLocalDate())
-        return days.flatMap { slotsOn(it) }.lastOrNull { !timeOf(it, now.zone).isAfter(now) }
-    }
 }
 
 data class DoseSlot(val date: LocalDate, val morning: Boolean, val mg: Double, val day: Int) {

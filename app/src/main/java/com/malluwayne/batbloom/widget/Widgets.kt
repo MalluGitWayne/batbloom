@@ -62,6 +62,12 @@ class BloomWidget : AppWidgetProvider() {
     }
 
     companion object {
+        /** Just this widget (the session timer's minute tick): the calendars and doses haven't changed. */
+        fun refreshBloom(context: Context) {
+            val app = context.applicationContext as BatbloomApp
+            app.appScope.launch { update(context) }
+        }
+
         fun refresh(context: Context) {
             val app = context.applicationContext as BatbloomApp
             app.appScope.launch { update(context) }
@@ -156,10 +162,12 @@ class BloomWidget : AppWidgetProvider() {
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
             val since = today.atStartOfDay(zone).toInstant().toEpochMilli()
-            val s = Stats.compute(app.repo.finishedSince(since), today, zone)
+            // One read of the sessions serves today's numbers, the streak and the little garden.
+            val all = app.repo.sessions.first()
+            val s = Stats.compute(all.filter { it.startedAt >= since }, today, zone)
             val goal = prefs.dailyGoal.value
             val st = FocusEngine.state.value
-            val now = System.currentTimeMillis()
+            val now = FocusEngine.now()
 
             val (endAt, title) = when (st) {
                 is FocusEngine.State.Running ->
@@ -176,7 +184,6 @@ class BloomWidget : AppWidgetProvider() {
             }
             val doseDue = com.malluwayne.batbloom.meds.MedAlarms.widgetDose(context)
             val doseCount = if (prefs.medsTab.value) com.malluwayne.batbloom.meds.MedAlarms.todayCounts(context) else null
-            val all = app.repo.sessions.first()
             val garden = all.take(6).map { it.plantId to (it.status != com.malluwayne.batbloom.data.Status.DONE) }
             val allStats = Stats.compute(all, today, zone)
 

@@ -192,16 +192,6 @@ fun BatbloomTheme(palette: Palette = DarkPalette, content: @Composable () -> Uni
     }
 }
 
-/** Illustrated cards (night sky, milestones) stay dark in every theme. */
-@Composable
-fun DarkArt(content: @Composable () -> Unit) {
-    val cur = LocalPalette.current
-    val p = (if (cur.night == Color.Black) OledPalette else DarkPalette).let { if (cur.isLight) it else it.copy(lavender = cur.lavender) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = darkScheme(p), typography = MaterialTheme.typography, content = content)
-    }
-}
-
 // The title comes first so every call can read SectionCard("Title") { … }.
 @Suppress("ModifierParameter")
 @Composable
@@ -248,20 +238,6 @@ fun SectionCard(
                 }
             }
             if (open) content()
-        }
-    }
-}
-
-@Composable
-fun StatTile(label: String, value: String, modifier: Modifier = Modifier, color: Color = Lavender) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(value, color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(label, color = Muted, fontSize = 12.sp, maxLines = 1)
         }
     }
 }

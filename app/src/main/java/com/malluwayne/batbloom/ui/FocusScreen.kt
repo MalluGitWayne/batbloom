@@ -146,9 +146,7 @@ private fun SetupView() {
     ) {
         // Header
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppLogo(32)
-            Spacer(Modifier.width(10.dp))
-            Text("Batbloom", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Focus", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             TextButton({ com.malluwayne.batbloom.Nav.tab.value = 1; com.malluwayne.batbloom.Nav.garden.value = 0 }) { Text("Garden \u203A") }
         }
         UpdateBanner { com.malluwayne.batbloom.Nav.tab.value = 4 }
@@ -223,9 +221,6 @@ private fun SetupView() {
         Button(onClick = { Starter.fromPrefs(ctx) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text(if (stopwatch) "Start stopwatch" else if (pomodoro) "Start Pomodoro" else "Start", fontSize = 18.sp)
         }
-        if (!hasUsage) TextButton({ explainUsage = true }) {
-            Text("Leave detection is off \u00B7 Turn on", color = Muted, fontSize = 12.sp)
-        }
         TextButton({ addPast = true }) { Text("Forgot the timer? Add a session", color = Muted, fontSize = 12.sp) }
         // With battery saving on for Batbloom, many phones close it mid-session. The session is recovered either way,
         // but it's better not to be closed at all.
@@ -233,8 +228,14 @@ private fun SetupView() {
         val runsFreely = remember(resumed) {
             ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
         }
-        if (!runsFreely) TextButton({ askToRunFreely(ctx) }) {
-            Text("Your phone may close Batbloom mid-session \u00B7 Fix", color = Gold, fontSize = 12.sp)
+        // One setup hint at a time: being closed mid-session matters more than leave detection.
+        when {
+            !runsFreely -> TextButton({ askToRunFreely(ctx) }) {
+                Text("Your phone may close Batbloom mid-session \u00B7 Fix", color = Gold, fontSize = 12.sp)
+            }
+            !hasUsage -> TextButton({ explainUsage = true }) {
+                Text("Leave detection is off \u00B7 Turn on", color = Muted, fontSize = 12.sp)
+            }
         }
     }
 

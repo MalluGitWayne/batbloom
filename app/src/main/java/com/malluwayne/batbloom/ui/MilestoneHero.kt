@@ -93,7 +93,7 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
     ) {
         // Live clock
         Column {
-            Text(if (started) "SMOKE-FREE FOR" else "QUIT DAY IN", color = HeroTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text(if (started) "Smoke-free for" else "Quit day in", color = HeroTeal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 longDuration(if (started) sinceQuit else sinceQuit.negated()),
                 color = HeroText, fontSize = 36.sp, fontWeight = FontWeight.Bold,
@@ -126,7 +126,7 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
                 if (next == null) {
                     Text("Every milestone reached", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = HeroTeal)
                 } else {
-                    Text("NEXT", color = HeroMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("Next", color = HeroMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text(next.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = HeroText)
                     Text(
                         (if (started) "in ${Milestones.formatLeft(next.after - sinceQuit)} · " else "") +

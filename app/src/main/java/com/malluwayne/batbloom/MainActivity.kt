@@ -193,7 +193,7 @@ private fun AppRoot() {
                 TabOrder.filter { it !in hidden }.forEach { t ->
                     val i = t.ordinal
                     NavigationBarItem(
-                        selected = tab == i,
+                        selected = tab == i || (t == Tab.Focus && tab == Tab.Garden.ordinal),
                         onClick = { Nav.tab.value = i },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                             // Settings is grey, so when chosen it shows in full white (black in Light) instead.

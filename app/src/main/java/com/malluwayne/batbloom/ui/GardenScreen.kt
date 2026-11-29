@@ -127,7 +127,7 @@ fun GardenScreen(modifier: Modifier) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
         modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -166,7 +166,7 @@ fun GardenScreen(modifier: Modifier) {
                     PlantArt(PlantCatalog.byId(s.plantId), 1f, !ok, Modifier.fillMaxSize(), animate = false)
                 }
                 Text("${s.plannedMinutes}m · ${s.tag}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                s.subject?.let { Text(it, fontSize = 11.sp, color = Teal, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                s.subject?.let { Text(it, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Text(fmt.format(java.time.Instant.ofEpochMilli(s.startedAt).atZone(zone)), fontSize = 10.sp, color = Muted)
                 if (!ok && s.failReason == "interrupted") Text("Cut off \u00B7 tap to fix", fontSize = 10.sp, color = Gold)
             }

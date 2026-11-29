@@ -24,6 +24,15 @@ class ScreensTest {
     @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
 
     @Before fun setUp() {
+        // A session left running on the device (the app now picks one up again when reopened) would change every
+        // screen these tests look at: end it first.
+        val engine = com.malluwayne.batbloom.focus.FocusEngine
+        com.malluwayne.batbloom.focus.LiveSessions.clear(BatbloomApp.instance)
+        if (engine.isActive) {
+            engine.giveUp(BatbloomApp.instance)
+            rule.waitUntil(10_000) { !engine.isActive }
+        }
+        rule.runOnUiThread { engine.dismiss() }
         val p = BatbloomApp.instance.prefs
         rule.runOnUiThread {
             p.setSmokingSetupDone()

@@ -27,8 +27,10 @@ class BatbloomApp : Application() {
         // A fresh process cannot have a live session, so a row still RUNNING was cut off (phone restart, app killed).
         // Closed mid-session (phone restart, app killed): undo the session's Do Not Disturb.
         if (FocusEngine.state.value is FocusEngine.State.Idle) com.malluwayne.batbloom.focus.Dnd.restore(this)
+        // A session the app was closed in is kept on disk: settle it (keep its minutes, or leave it for the screen to
+        // carry on), then clear out any other row still marked as running.
         if (FocusEngine.state.value is FocusEngine.State.Idle) repo.staleCheck = appScope.launch {
-            repo.failStaleRunning()
+            com.malluwayne.batbloom.focus.LiveSessions.settle(this@BatbloomApp, canResume = false)
             BloomWidget.refresh(this@BatbloomApp)
         }
         DoseAlarms.ensureChannels(this)

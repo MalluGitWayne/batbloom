@@ -71,6 +71,16 @@ class FocusService : Service() {
                     else -> { showPlaceholder(); stop() }
                 }
             }
+            // The app was closed mid-session and has been reopened in time: carry on where it was.
+            ACTION_RESUME -> {
+                val p = LiveSessions.pendingResume
+                LiveSessions.pendingResume = null
+                when {
+                    FocusEngine.isActive -> showOngoing()
+                    p != null -> resume(p.first, p.second)
+                    else -> { showPlaceholder(); stop() }
+                }
+            }
             ACTION_STOP -> (FocusEngine.state.value as? State.Running)?.let { stopStopwatch(it) } ?: stop()
             // From the session notification: let notifications through again, keep focusing.
             ACTION_DND_OFF -> { Dnd.restore(this); if (FocusEngine.state.value is State.Running || FocusEngine.state.value is State.Break) showOngoing() else stop() }
@@ -85,16 +95,69 @@ class FocusService : Service() {
     }
 
     private fun begin(req: FocusEngine.Request) {
+        // A session the app was closed in, never picked up: it keeps its minutes before this one takes its place.
+        LiveSessions.load(this)?.let { old ->
+            LiveSessions.clear(this)
+            app.appScope.launch { LiveSessions.finish(app, old) }
+        }
+        prepare()
+        startRound(req, if (req.plan != null) 1 else null, blooms = 0)
+        startLoop()
+    }
+
+    private fun prepare() {
         Dnd.start(this)
         systemAllowed = Device.systemAllowed(this)
         reader = if (Device.hasUsageAccess(this)) ForegroundAppReader(this) else null
-        startRound(req, if (req.plan != null) 1 else null, blooms = 0)
+    }
+
+    private fun startLoop() {
         if (loop == null) loop = scope.launch {
             while (isActive) {
                 tick()
                 delay(1_000)
             }
         }
+    }
+
+    /** Picks a session up after the app was closed: [elapsedMs] of it have passed, the time away included. */
+    private fun resume(live: LiveSession, elapsedMs: Long) {
+        prepare()
+        val start = now() - elapsedMs
+        val end = start + (live.endAt - live.startAt)
+        guard = LeaveGuard()
+        FocusEngine.state.value =
+            if (live.onBreak) State.Break(live.request, start, end, live.nextRound, live.longBreak, live.blooms)
+            else State.Running(live.sessionId, live.request, live.minutes, start, end, live.round, live.blooms)
+        showOngoing()
+        scheduleAlarm(end)
+        persist()
+        startLoop()
+        BloomWidget.refresh(this)
+    }
+
+    private var lastBeat = 0L
+
+    /** Saves the session in progress to disk (every few seconds), so it survives the app being closed. */
+    private fun persist() {
+        val n = now()
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        val wall = System.currentTimeMillis()
+        val boot = LiveSessions.bootCount(this)
+        val live = when (val s = FocusEngine.state.value) {
+            // Not before its database row exists: there'd be nothing to save the minutes to.
+            is State.Running -> if (s.sessionId < 0) return else LiveSession(
+                s.sessionId, s.request, s.minutes, s.startAt, s.endAt, s.round, s.blooms,
+                beatAt = n, beatElapsed = elapsed, beatWall = wall, boot = boot,
+            )
+            is State.Break -> LiveSession(
+                -1, s.request, 0, s.startAt, s.endAt, null, s.blooms, onBreak = true, nextRound = s.nextRound, longBreak = s.long,
+                beatAt = n, beatElapsed = elapsed, beatWall = wall, boot = boot,
+            )
+            else -> return
+        }
+        lastBeat = n
+        LiveSessions.save(this, live)
     }
 
     private fun startRound(req: FocusEngine.Request, round: Int?, blooms: Int) {
@@ -115,7 +178,7 @@ class FocusService : Service() {
                 )
             }
             val now = FocusEngine.state.value
-            if (now is State.Running && now.startAt == start) FocusEngine.state.value = now.copy(sessionId = id)
+            if (now is State.Running && now.startAt == start) { FocusEngine.state.value = now.copy(sessionId = id); persist() }
             // Given up in the instant before its row was written (a round lasts at least 10 minutes).
             else withContext(Dispatchers.IO) { app.repo.finishSession(id, false, now(), "gave up") }
             BloomWidget.refresh(this@FocusService)
@@ -131,6 +194,7 @@ class FocusService : Service() {
         val clockMoved = kotlin.math.abs(offset - FocusEngine.clockOffset) > 2_000
         FocusEngine.clockOffset = offset
         if (clockMoved) { showOngoing(); lastWidget = now; BloomWidget.refresh(this) }
+        if (now - lastBeat >= 15_000) persist()
         // The widget's plant grows with the timer: redraw it once a minute.
         if (now - lastWidget >= 60_000) { lastWidget = now; BloomWidget.refreshBloom(this) }
         when (val s = FocusEngine.state.value) {
@@ -184,6 +248,7 @@ class FocusService : Service() {
             val now = now()
             val b = State.Break(r.request, now, now + plan.breakAfter(round) * 60_000L, round + 1, plan.isLongBreak(round), blooms)
             FocusEngine.state.value = b
+            persist()
             notifyResult("Round $round bloomed! Break time", "${plan.breakAfter(round)} min break, then round ${round + 1} of ${plan.rounds} starts by itself.")
             showOngoing()
             scheduleAlarm(b.endAt)
@@ -194,6 +259,7 @@ class FocusService : Service() {
     }
 
     private fun finishAll(f: State.Finished) {
+        LiveSessions.clear(this)
         cancelAlarm()
         Dnd.restore(this)
         FocusEngine.state.value = f
@@ -346,6 +412,7 @@ class FocusService : Service() {
         const val ACTION_GIVE_UP = "batbloom.GIVE_UP"
         const val ACTION_STOP = "batbloom.STOP"
         const val ACTION_DND_OFF = "batbloom.DND_OFF"
+        const val ACTION_RESUME = "batbloom.RESUME"
         const val CH_SESSION = "session"
         const val CH_ALERTS = "alerts"
         const val NOTIF_SESSION = 1

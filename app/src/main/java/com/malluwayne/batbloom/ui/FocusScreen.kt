@@ -101,8 +101,7 @@ fun FocusScreen(modifier: Modifier) {
 private fun SkyWithPlant(plantId: String, growth: Float, withered: Boolean, height: Int, burst: Boolean = false) {
     val spec = PlantCatalog.byId(plantId)
     Box(
-        Modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(28.dp))
-            .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Lavender.copy(alpha = 0.35f), Color.Transparent)), RoundedCornerShape(28.dp)),
+        Modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(20.dp)),
         contentAlignment = Alignment.BottomCenter,
     ) {
         NightSky(Modifier.fillMaxSize())

@@ -130,6 +130,7 @@ private fun SetupView() {
     val quit by prefs.quitDate.collectAsState()
     val now = rememberNow(60_000)
     var pickWhat by remember { mutableStateOf(false) }
+    var addPast by remember { mutableStateOf(false) }
     var pickPlant by remember { mutableStateOf(false) }
     var editPlan by remember { mutableStateOf(false) }
     var explainUsage by remember { mutableStateOf(false) }
@@ -225,9 +226,20 @@ private fun SetupView() {
         if (!hasUsage) TextButton({ explainUsage = true }) {
             Text("Leave detection is off \u00B7 Turn on", color = Muted, fontSize = 12.sp)
         }
+        TextButton({ addPast = true }) { Text("Forgot the timer? Add a session", color = Muted, fontSize = 12.sp) }
+        // With battery saving on for Batbloom, many phones close it mid-session. The session is recovered either way,
+        // but it's better not to be closed at all.
+        val resumed = rememberResumeCount()
+        val runsFreely = remember(resumed) {
+            ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+        }
+        if (!runsFreely) TextButton({ askToRunFreely(ctx) }) {
+            Text("Your phone may close Batbloom mid-session \u00B7 Fix", color = Gold, fontSize = 12.sp)
+        }
     }
 
     if (pickWhat) FocusOnDialog { pickWhat = false }
+    if (addPast) AddPastSessionDialog { addPast = false }
     if (pickPlant) PlantDialog { pickPlant = false }
     if (editPlan) AlertDialog(
         onDismissRequest = { editPlan = false },
@@ -277,7 +289,7 @@ private fun ModeTab(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /** Tag, FMGE subject and custom tags, in one dialog. */
 @Composable
-private fun FocusOnDialog(onClose: () -> Unit) {
+internal fun FocusOnDialog(onClose: () -> Unit) {
     val prefs = BatbloomApp.instance.prefs
     val tag by prefs.tag.collectAsState()
     val subject by prefs.subject.collectAsState()
@@ -454,6 +466,8 @@ private fun ResultView(s: State.Finished) {
             s.reason == "gave up" -> "You gave up. A shorter session next time?"
             s.reason == "too short" -> "Stopped before ${Rules.MIN_MINUTES} minutes, so nothing was planted this time."
             s.reason == "interrupted" -> "The session was interrupted."
+            s.reason == "closed" && s.success -> "Batbloom was closed during the session, so the ${s.minutes} minutes you'd focused were kept."
+            s.reason == "closed" -> "Batbloom was closed before the session reached ${Rules.MIN_MINUTES} minutes, so nothing was planted this time."
             else -> "You opened ${s.reason}. If you need it while focusing, add it to the allowed apps in Settings."
         }
         Text(detail, color = Muted, textAlign = TextAlign.Center)

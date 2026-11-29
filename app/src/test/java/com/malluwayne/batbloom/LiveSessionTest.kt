@@ -67,4 +67,15 @@ class LiveSessionTest {
         assertNull(LiveSessions.fromJson("not json"))
         assertNull(LiveSessions.fromJson("{}"))
     }
+
+    @Test fun sessionAddedAfterwards() {
+        val now = 10_000_000L
+        // Ended 20 minutes ago, 45 minutes long: it started 65 minutes ago
+        assertEquals((now - 65 * min) to 45, com.malluwayne.batbloom.focus.Rules.pastSession(now - 20 * min, 45, now))
+        // An end time in the future is pulled back to now
+        assertEquals((now - 30 * min) to 30, com.malluwayne.batbloom.focus.Rules.pastSession(now + 60 * min, 30, now))
+        // Lengths stay within what a session can be (10 minutes to 3 hours)
+        assertEquals(10, com.malluwayne.batbloom.focus.Rules.pastSession(now, 3, now).second)
+        assertEquals(180, com.malluwayne.batbloom.focus.Rules.pastSession(now, 500, now).second)
+    }
 }

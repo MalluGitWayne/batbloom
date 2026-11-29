@@ -129,12 +129,12 @@ object LiveSessions {
             return@withLock
         }
         clear(c)
-        finish(c, live, r)
+        finish(c, live, r, show = true)
         if (!canResume) app.repo.failStaleRunning()
     }
 
     /** Ends a saved session for good: keeps its minutes or wilts it. Also used when a new session replaces it. */
-    suspend fun finish(c: Context, live: LiveSession, how: Recovery = decide(live, Long.MAX_VALUE / 4)) {
+    suspend fun finish(c: Context, live: LiveSession, how: Recovery = decide(live, Long.MAX_VALUE / 4), show: Boolean = false) {
         val app = c.applicationContext as BatbloomApp
         val plant = PlantCatalog.byId(live.request.plantId).name
         when (how) {
@@ -147,6 +147,12 @@ object LiveSessions {
                 notify(c, "Your $plant wilted", "Batbloom was closed before the session reached ${Rules.MIN_MINUTES} minutes.")
             }
             else -> Unit // a break: nothing to save
+        }
+        // On the Focus screen too, not only as a notification (unless a new session has already taken over).
+        if (show && !FocusEngine.isActive) when (how) {
+            is Recovery.Keep -> FocusEngine.state.value = FocusEngine.State.Finished(true, live.request, how.minutes, "closed")
+            Recovery.Wilt -> FocusEngine.state.value = FocusEngine.State.Finished(false, live.request, live.minutes, "closed")
+            else -> Unit
         }
         com.malluwayne.batbloom.widget.BloomWidget.refresh(c)
         com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(c)

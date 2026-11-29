@@ -48,6 +48,24 @@ class Repository(private val db: AppDatabase, scope: kotlinx.coroutines.Coroutin
         db.sessions().finish(id, if (success) Status.DONE else Status.FAILED, endedAt, reason)
         return actualMinutes ?: s.plannedMinutes
     }
+    /**
+     * Counts a session that was cut off (the app closed, the phone restarted) as [minutes] of focus after all.
+     * Only for "interrupted" ones: giving up or opening a blocked app stays a wilt.
+     */
+    suspend fun countInterrupted(id: Long, minutes: Int): Boolean {
+        val s = db.sessions().get(id) ?: return false
+        if (s.status != Status.FAILED || s.failReason != "interrupted") return false
+        db.sessions().setMinutes(id, minutes)
+        db.sessions().finish(id, Status.DONE, s.startedAt + minutes * 60_000L, null)
+        return true
+    }
+    /** Adds a finished session that wasn't timed (you forgot to start the timer). It blooms like any other. */
+    suspend fun addPastSession(endMs: Long, minutes: Int, tag: String, subject: String?, plantId: String): Long {
+        val (start, m) = com.malluwayne.batbloom.focus.Rules.pastSession(endMs, minutes, System.currentTimeMillis())
+        return db.sessions().insert(
+            SessionEntity(startedAt = start, plannedMinutes = m, endedAt = start + m * 60_000L, status = Status.DONE, tag = tag, subject = subject, plantId = plantId),
+        )
+    }
     suspend fun clearWilted() = db.sessions().clearWilted()
     suspend fun removeWilted(id: Long) = db.sessions().removeWilted(id)
     suspend fun failStaleRunning() = db.sessions().failStaleRunning()

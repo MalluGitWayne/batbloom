@@ -27,6 +27,16 @@ object Rules {
     fun stopwatchMinutes(elapsedMs: Long): Int = (elapsedMs / 60_000).toInt().coerceAtMost(STOPWATCH_MAX_MINUTES)
     fun stopwatchCounts(elapsedMs: Long): Boolean = stopwatchMinutes(elapsedMs) >= MIN_MINUTES
 
+    /**
+     * A session you forgot to time, added afterwards: when it started, given when it ended. The end is never in the
+     * future, and the length stays within what a timed or stopwatch session can be.
+     */
+    fun pastSession(endMs: Long, minutes: Int, nowMs: Long): Pair<Long, Int> {
+        val m = minutes.coerceIn(MIN_MINUTES, STOPWATCH_MAX_MINUTES)
+        val end = endMs.coerceAtMost(nowMs)
+        return (end - m * 60_000L) to m
+    }
+
     /** "1h 05m", "25m", "0m". */
     fun formatMinutes(total: Int): String {
         val h = total / 60

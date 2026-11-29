@@ -296,6 +296,12 @@ private fun restartApp(ctx: android.content.Context) {
     Runtime.getRuntime().exit(0)
 }
 
+/** Opens Android's "let this app run in the background" prompt. */
+@SuppressLint("BatteryLife")
+fun askToRunFreely(ctx: android.content.Context) {
+    runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, ("package:${ctx.packageName}").toUri())) }
+}
+
 @SuppressLint("BatteryLife")
 @Composable
 fun BackgroundSection(refreshKey: Long) {

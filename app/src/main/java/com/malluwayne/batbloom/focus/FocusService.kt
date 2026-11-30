@@ -89,7 +89,7 @@ class FocusService : Service() {
                 is State.Break -> finishAll(State.Finished(s.blooms > 0, s.request, s.request.plan?.focusMinutes ?: 0, null, s.blooms, s.request.plan?.rounds))
                 else -> stop()
             }
-            else -> if (!FocusEngine.isActive) stop()
+            else -> if (FocusEngine.isActive) showOngoing() else stop()
         }
         return START_NOT_STICKY
     }
@@ -105,8 +105,8 @@ class FocusService : Service() {
         startLoop()
     }
 
-    private fun prepare() {
-        Dnd.start(this)
+    private fun prepare(dnd: Boolean = true) {
+        if (dnd) Dnd.start(this)
         systemAllowed = Device.systemAllowed(this)
         reader = if (Device.hasUsageAccess(this)) ForegroundAppReader(this) else null
     }
@@ -122,7 +122,7 @@ class FocusService : Service() {
 
     /** Picks a session up after the app was closed: [elapsedMs] of it have passed, the time away included. */
     private fun resume(live: LiveSession, elapsedMs: Long) {
-        prepare()
+        prepare(dnd = live.dnd)
         val start = now() - elapsedMs
         val end = start + (live.endAt - live.startAt)
         guard = LeaveGuard()
@@ -137,22 +137,24 @@ class FocusService : Service() {
     }
 
     private var lastBeat = 0L
+    private val bootCount by lazy { LiveSessions.bootCount(this) }
 
     /** Saves the session in progress to disk (every few seconds), so it survives the app being closed. */
     private fun persist() {
         val n = now()
         val elapsed = android.os.SystemClock.elapsedRealtime()
         val wall = System.currentTimeMillis()
-        val boot = LiveSessions.bootCount(this)
+        val boot = bootCount
+        val dnd = Dnd.active(this)
         val live = when (val s = FocusEngine.state.value) {
             // Not before its database row exists: there'd be nothing to save the minutes to.
             is State.Running -> if (s.sessionId < 0) return else LiveSession(
                 s.sessionId, s.request, s.minutes, s.startAt, s.endAt, s.round, s.blooms,
-                beatAt = n, beatElapsed = elapsed, beatWall = wall, boot = boot,
+                beatAt = n, beatElapsed = elapsed, beatWall = wall, boot = boot, dnd = dnd,
             )
             is State.Break -> LiveSession(
                 -1, s.request, 0, s.startAt, s.endAt, null, s.blooms, onBreak = true, nextRound = s.nextRound, longBreak = s.long,
-                beatAt = n, beatElapsed = elapsed, beatWall = wall, boot = boot,
+                beatAt = n, beatElapsed = elapsed, beatWall = wall, boot = boot, dnd = dnd,
             )
             else -> return
         }

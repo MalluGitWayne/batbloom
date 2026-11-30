@@ -37,6 +37,8 @@ data class LiveSession(
     val beatElapsed: Long,
     val beatWall: Long,
     val boot: Int,
+    /** Whether Batbloom's Do Not Disturb was on at the last save (off if the user turned it off mid-session). */
+    val dnd: Boolean = true,
 )
 
 object LiveSessions {
@@ -62,6 +64,7 @@ object LiveSessions {
         return when {
             gap <= RESUME_WITHIN_MS && s.startAt + elapsed < s.endAt -> Recovery.Resume(elapsed)
             s.onBreak -> Recovery.EndCycle
+            gap <= RESUME_WITHIN_MS && !s.request.stopwatch -> Recovery.Keep(s.minutes)
             Rules.stopwatchCounts(focused) -> Recovery.Keep(Rules.stopwatchMinutes(focused).coerceAtMost(s.minutes))
             else -> Recovery.Wilt
         }
@@ -75,7 +78,7 @@ object LiveSessions {
         put("id", s.sessionId); put("min", s.minutes); put("start", s.startAt); put("end", s.endAt)
         s.round?.let { put("round", it) }
         put("blooms", s.blooms); put("break", s.onBreak); put("next", s.nextRound); put("long", s.longBreak)
-        put("beat", s.beatAt); put("beatElapsed", s.beatElapsed); put("beatWall", s.beatWall); put("boot", s.boot)
+        put("beat", s.beatAt); put("beatElapsed", s.beatElapsed); put("beatWall", s.beatWall); put("boot", s.boot); put("dnd", s.dnd)
         val r = s.request
         put("rMin", r.minutes); put("tag", r.tag); r.subject?.let { put("subject", it) }; put("plant", r.plantId); put("sw", r.stopwatch)
         r.plan?.let { p -> put("plan", listOf(p.focusMinutes, p.shortBreak, p.longBreak, p.rounds, p.longEvery).joinToString(",")) }
@@ -91,7 +94,7 @@ object LiveSessions {
             o.getInt("min"), o.getLong("start"), o.getLong("end"),
             if (o.has("round")) o.getInt("round") else null,
             o.optInt("blooms"), o.optBoolean("break"), o.optInt("next"), o.optBoolean("long"),
-            o.getLong("beat"), o.getLong("beatElapsed"), o.getLong("beatWall"), o.optInt("boot"),
+            o.getLong("beat"), o.getLong("beatElapsed"), o.getLong("beatWall"), o.optInt("boot"), o.optBoolean("dnd", true),
         )
     }.getOrNull()
 
@@ -124,13 +127,17 @@ object LiveSessions {
         if (r is Recovery.Resume) {
             if (canResume) {
                 pendingResume = live to r.elapsedMs
-                ContextCompat.startForegroundService(c, Intent(c, FocusService::class.java).setAction(FocusService.ACTION_RESUME))
+                runCatching {
+                    ContextCompat.startForegroundService(c, Intent(c, FocusService::class.java).setAction(FocusService.ACTION_RESUME))
+                }.onFailure { pendingResume = null }
             }
             return@withLock
         }
-        clear(c)
-        finish(c, live, r, show = true)
-        if (!canResume) app.repo.failStaleRunning()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            clear(c)
+            finish(c, live, r, show = true)
+            if (!canResume) app.repo.failStaleRunning()
+        }
     }
 
     /** Ends a saved session for good: keeps its minutes or wilts it. Also used when a new session replaces it. */
@@ -150,8 +157,8 @@ object LiveSessions {
         }
         // On the Focus screen too, not only as a notification (unless a new session has already taken over).
         if (show && !FocusEngine.isActive) when (how) {
-            is Recovery.Keep -> FocusEngine.state.value = FocusEngine.State.Finished(true, live.request, how.minutes, "closed")
-            Recovery.Wilt -> FocusEngine.state.value = FocusEngine.State.Finished(false, live.request, live.minutes, "closed")
+            is Recovery.Keep -> FocusEngine.state.compareAndSet(FocusEngine.State.Idle, FocusEngine.State.Finished(true, live.request, how.minutes, "closed"))
+            Recovery.Wilt -> FocusEngine.state.compareAndSet(FocusEngine.State.Idle, FocusEngine.State.Finished(false, live.request, live.minutes, "closed"))
             else -> Unit
         }
         com.malluwayne.batbloom.widget.BloomWidget.refresh(c)

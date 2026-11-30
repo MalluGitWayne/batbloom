@@ -315,10 +315,6 @@ fun NightSky(modifier: Modifier = Modifier, animate: Boolean = true) {
 
 private val skyStars = Random(42).let { r -> List(14) { Triple(r.nextFloat(), r.nextFloat() * 0.6f, r.nextFloat()) } }
 
-/** Kept for the widget's painter, which still calls it: the sky no longer has fireflies. */
-@Suppress("UNUSED_PARAMETER")
-fun DrawScope.drawFireflies(phase: Float) = Unit
-
 /** The night sky: gradient, a few stars, a crescent moon and a bat. Also used to paint the home-screen widget. */
 /** 0 = night (default), 1 = pure black, 2 = pale dawn (light theme widgets). */
 fun DrawScope.drawSky(fly: Float = 0.3f, twinkle: Float = 0f, moonAt: Offset = Offset(0.80f, 0.16f), bats: Boolean = true, style: Int = 0) {

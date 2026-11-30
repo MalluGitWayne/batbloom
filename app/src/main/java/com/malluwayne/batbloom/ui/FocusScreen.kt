@@ -391,7 +391,7 @@ private fun RunningView(s: State.Running) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
-        SkyWithPlant(s.plantId, progress, false, 300)
+        RunningPlant(s)
         Spacer(Modifier.height(8.dp))
         Text(
             clock(if (sw) now - s.startAt else s.endAt - now),
@@ -453,12 +453,12 @@ private fun ResultView(s: State.Finished) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.runtime.LaunchedEffect(s) { if (FocusEngine.buzzedFor !== s) { FocusEngine.buzzedFor = s; haptic.performHapticFeedback(if (s.success) androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm else androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) } }
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
         val name = PlantCatalog.byId(s.request.plantId).name
-        SkyWithPlant(s.request.plantId, 1f, !s.success, 340, burst = s.success)
+        SkyWithPlant(s.request.plantId, 1f, !s.success, 300, burst = s.success)
         Text(
             when {
                 s.rounds != null -> "${s.blooms} of ${s.rounds} rounds bloomed"
@@ -477,7 +477,7 @@ private fun ResultView(s: State.Finished) {
             else -> "You opened ${s.reason}. If you need it while focusing, add it to the allowed apps in Settings."
         }
         Text(detail, color = Muted, textAlign = TextAlign.Center)
-        Button({ FocusEngine.dismiss() }, Modifier.fillMaxWidth()) { Text("Done") }
+        Button({ FocusEngine.dismiss() }, Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp)) { Text("Done") }
     }
 }
 
@@ -541,4 +541,12 @@ private fun ClockMode(s: State.Running, onExit: () -> Unit) {
             }
         }
     }
+}
+
+/** The growing plant on the session screen, on its own slow clock so the 1-second timer doesn't redraw it. */
+@Composable
+private fun RunningPlant(s: State.Running) {
+    val now = rememberNow(10_000) + FocusEngine.clockOffset
+    val g = if (s.request.stopwatch) Rules.stopwatchGrowth(now - s.startAt) else Rules.progress(s.startAt, s.endAt, now)
+    SkyWithPlant(s.plantId, g, false, 300)
 }

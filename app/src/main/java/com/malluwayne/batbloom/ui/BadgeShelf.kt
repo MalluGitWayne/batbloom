@@ -316,7 +316,7 @@ private fun AchievementBanner(badges: List<Badge>, onDone: () -> Unit) {
     val b = badges.last()
     androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).alpha(shown.value)
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).alpha(shown.value)
                 .graphicsLayer { translationY = -(1f - shown.value) * 40f }
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
                 .clickable { com.malluwayne.batbloom.Nav.tab.value = 1; com.malluwayne.batbloom.Nav.garden.value = 2; onDone() }

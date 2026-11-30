@@ -34,7 +34,6 @@ import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.plants.PlantCatalog
 import com.malluwayne.batbloom.plants.drawPlant
 import com.malluwayne.batbloom.plants.drawSky
-import com.malluwayne.batbloom.plants.drawFireflies
 import kotlinx.coroutines.flow.first
 import com.malluwayne.batbloom.stats.Stats
 import kotlinx.coroutines.launch
@@ -113,7 +112,6 @@ class BloomWidget : AppWidgetProvider() {
                     val phase = (System.currentTimeMillis() / 60_000 % 7).toFloat()
                     val style = when (look.kind) { WidgetLook.Kind.Dark -> 0; WidgetLook.Kind.Oled -> 1; WidgetLook.Kind.Light -> 2 }
                     drawSky(fly = 0.62f, twinkle = phase, moonAt = Offset(0.9f, 0.15f), style = style)
-                    if (!look.light) drawFireflies(phase)
                     if (plantBox != null && plantId != null) {
                         val (l, t, r, b) = plantBox.map { it * scale }
                         // A low hill for the garden to stand on.

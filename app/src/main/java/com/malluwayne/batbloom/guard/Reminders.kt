@@ -5,7 +5,6 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,7 +13,6 @@ import androidx.core.app.NotificationManagerCompat
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
-import com.malluwayne.batbloom.focus.Device
 import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.stats.Revision
 import com.malluwayne.batbloom.stats.Stats

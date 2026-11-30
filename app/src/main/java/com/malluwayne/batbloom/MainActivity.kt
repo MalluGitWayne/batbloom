@@ -1,5 +1,6 @@
 package com.malluwayne.batbloom
 
+import androidx.core.content.edit
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -160,7 +161,7 @@ object Nav {
         if (Notify.allowed(c)) return
         val sp = c.getSharedPreferences("asks", Context.MODE_PRIVATE)
         if (sp.getBoolean("notifications", false)) return
-        sp.edit().putBoolean("notifications", true).apply()
+        sp.edit { putBoolean("notifications", true) }
         askNotifications.value = true
     }
 }
@@ -244,10 +245,21 @@ private fun AppRoot() {
 /** One short explanation, then Android's own prompt. Shown the first time notifications are actually needed. */
 @Composable
 private fun NotificationAsk() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val ask by Nav.askNotifications.collectAsState()
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { granted ->
+        if (granted && FocusEngine.isActive) runCatching { ctx.startService(Intent(ctx, com.malluwayne.batbloom.focus.FocusService::class.java)) }
+    }
+    // 2. Reminders that already exist (a restored backup, a quit plan set before this version) need permission too.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val app = BatbloomApp.instance
+        // Only things the user set up themselves: a fresh install has a default quit plan, which doesn't count.
+        val has = app.prefs.smokingSetupDone.value ||
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.db.meds().allNow().any { !it.archived } }
+        if (has) Nav.wantNotifications(ctx)
+    }
     if (!ask) return
     // Before Android 13 there's nothing to ask (wantNotifications never sets the flag there).
     if (Build.VERSION.SDK_INT < 33) return

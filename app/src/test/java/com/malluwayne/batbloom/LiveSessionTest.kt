@@ -30,8 +30,13 @@ class LiveSessionTest {
     @Test fun awayTooLongKeepsTheMinutesDone() {
         // The case reported: 15-16 minutes in, app closed, not reopened in time -> 15 minutes kept, not a wilt
         assertEquals(Recovery.Keep(15), LiveSessions.decide(live(15), 6 * min))
-        // Its time ran out while the app was closed, even if reopened soon: the minutes before it closed
-        assertEquals(Recovery.Keep(24), LiveSessions.decide(live(24), 2 * min))
+        // Its time ran out while the app was closed but it was reopened in time: the whole session counts, as it
+        // would have had the app stayed open
+        assertEquals(Recovery.Keep(25), LiveSessions.decide(live(24), 2 * min))
+        // ...not reopened in time: only the minutes before it closed
+        assertEquals(Recovery.Keep(24), LiveSessions.decide(live(24), 10 * min))
+        // A stopwatch has no set length: always the minutes before it closed
+        assertEquals(Recovery.Keep(12), LiveSessions.decide(live(12, r = req.copy(stopwatch = true), total = 13), 2 * min))
         // Never more than the session's length
         assertEquals(Recovery.Keep(25), LiveSessions.decide(live(30), 60 * min))
     }

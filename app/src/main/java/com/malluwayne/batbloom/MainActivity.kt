@@ -249,7 +249,8 @@ private fun NotificationAsk() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { }
     if (!ask) return
-    if (Build.VERSION.SDK_INT < 33) { Nav.askNotifications.value = false; return }
+    // Before Android 13 there's nothing to ask (wantNotifications never sets the flag there).
+    if (Build.VERSION.SDK_INT < 33) return
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { Nav.askNotifications.value = false },
         title = { Text("Allow notifications?") },

@@ -62,74 +62,6 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun TimeGuardSection(refreshKey: Long) {
-    val ctx = LocalContext.current
-    val prefs = BatbloomApp.instance.prefs
-    val limits by prefs.guard.collectAsState()
-    // Reading today's usage walks every app event since midnight: off the main thread.
-    val usage by androidx.compose.runtime.produceState(emptyMap<String, Int>(), limits, refreshKey) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Reminders.usageToday(ctx, limits.keys) }
-    }
-    var picking by remember { mutableStateOf(false) }
-    fun save(m: Map<String, Int>) { prefs.setGuard(m); Reminders.scheduleAll(ctx) }
-
-    SubSection("Time Guard") {
-        if (!Device.hasUsageAccess(ctx)) Text("Needs Usage access", color = Gold, fontSize = 13.sp)
-        limits.forEach { (pkg, limit) ->
-            val used = usage[pkg] ?: 0
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(Device.appLabel(ctx, pkg), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    TextButton({ save(limits + (pkg to (limit - 15).coerceAtLeast(5))) }) { Text("−") }
-                    Text(Rules.formatMinutes(limit))
-                    TextButton({ save(limits + (pkg to (limit + 15).coerceAtMost(600))) }) { Text("+") }
-                    TextButton({ save(limits - pkg) }) { Text("✕", color = Muted) }
-                }
-                val f = if (limit > 0) (used.toFloat() / limit).coerceAtMost(1f) else 0f
-                Meter(f, if (used >= limit) MaterialTheme.colorScheme.error else Teal)
-                Text("${Rules.formatMinutes(used)} used today", fontSize = 12.sp, color = Muted)
-            }
-        }
-        OutlinedButton({ picking = true }) { Text("Add an app") }
-    }
-    if (picking) AppPickerDialog(exclude = limits.keys, onPick = { save(limits + (it to 30)); picking = false }, onClose = { picking = false })
-}
-
-@Composable
-private fun AppPickerDialog(exclude: Set<String>, onPick: (String) -> Unit, onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
-    var q by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) {
-            val pm = ctx.packageManager
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
-                .filter { it.packageName != ctx.packageName && it.packageName !in exclude }
-                .map { it.packageName to pm.getApplicationLabel(it).toString() }
-                .sortedBy { it.second.lowercase() }
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Guard which app?") },
-        text = {
-            Column {
-                OutlinedTextField(q, { q = it }, placeholder = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                val list = apps
-                if (list == null) Text("Loading…", color = Muted)
-                else LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(list.filter { q.isBlank() || it.second.contains(q, true) }) { (pkg, label) ->
-                        Text(label, Modifier.fillMaxWidth().clickable { onPick(pkg) }.padding(vertical = 12.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClose) { Text("Cancel") } },
-    )
-}
-
-@Composable
 fun StudyReminderSection() {
     val ctx = LocalContext.current
     val prefs = BatbloomApp.instance.prefs
@@ -321,7 +253,7 @@ fun BackgroundSection(refreshKey: Long) {
             else -> null
         }
         tip?.let { Text(it, fontSize = 13.sp) }
-        TextButton({
+        CardLink({
             ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
         }) { Text("Open app info") }
     }

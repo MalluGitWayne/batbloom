@@ -67,7 +67,8 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-private val steps = listOf("Name", "Type", "Strength", "Schedule", "Look", "Review")
+// Three steps: what it is, when you take it, then a review (where its look, supply and notes are optional extras).
+private val steps = listOf("What", "Schedule", "Review")
 
 /** Adding or editing a medication, one question per page like the Health app. */
 @Composable
@@ -118,13 +119,13 @@ fun MedEditor(start: MedEntity, modifier: Modifier, onClose: () -> Unit) {
     }
     val canNext = when (step) {
         0 -> name.isNotBlank()
-        3 -> scheduleOk
+        1 -> scheduleOk
         else -> true
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ if (step == 0) onClose() else step-- }) { Text(if (step == 0) "Cancel" else "‹ Back") }
+            if (step == 0) TextButton(onClose) { Text("Cancel") } else BackLink("Back") { step-- }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 steps.indices.forEach { i ->
@@ -132,7 +133,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (!isNew) TextButton({ BatbloomApp.instance.appScope.launch { Meds.save(ctx, build()) }; onClose() }, enabled = name.isNotBlank() && scheduleOk) { Text("Save") }
+            if (!isNew) TextButton({ com.malluwayne.batbloom.Nav.wantNotifications(ctx); BatbloomApp.instance.appScope.launch { Meds.save(ctx, build()) }; onClose() }, enabled = name.isNotBlank() && scheduleOk) { Text("Save") }
             else Spacer(Modifier.size(64.dp, 1.dp))
         }
         Column(
@@ -140,52 +141,33 @@ fun MedEditor(start: MedEntity, modifier: Modifier, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                PillArt(form, shape, Color(c1), Color(c2), Color(bg), if (step == 4) 140.dp else 84.dp)
+                PillArt(form, shape, Color(c1), Color(c2), Color(bg), 84.dp)
             }
             when (step) {
                 0 -> {
-                    Title("Medication name", "What's on the box or label.")
+                    Title(if (isNew) "New medication" else "Edit medication", "The name on the box, what kind it is, and its strength if you know it.")
                     OutlinedTextField(
                         name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     duplicate?.let { DuplicateNote(it) }
-                }
-                1 -> {
-                    Title("Choose the medication type", null)
+                    Label("Type")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MedForm.entries.forEach { f -> Choice(f.label, form == f) { form = f } }
                     }
-                }
-                2 -> {
-                    Title("Add the strength", "Optional. For example 500 mg.")
+                    Label("Strength (optional)")
                     OutlinedTextField(
                         strength, { strength = decimalInput(it) }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Strength") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        label = { Text("For example 500") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MedSchedule.units.forEach { u -> Choice(u, unit == u) { unit = u } }
                     }
                 }
-                3 -> ScheduleStep(
+                1 -> ScheduleStep(
                     freq, { freq = it }, weekdays, { weekdays = it }, interval, { interval = it }, times, phases,
                     startDate, { startDate = it }, endDate, { endDate = it }, form,
                 )
-                4 -> {
-                    Title("Choose the look", "Helps you tell your medications apart.")
-                    if (form == MedForm.Tablet) {
-                        Label("Shape")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TabletShapes.forEach { s -> Choice(s, shape == s) { shape = s } } }
-                    }
-                    Label(if (form == MedForm.Capsule) "Left side" else "Colour")
-                    Swatches(PillColors, c1) { c1 = it }
-                    if (form != MedForm.Tablet) {
-                        Label(if (form == MedForm.Capsule) "Right side" else "Cap and details")
-                        Swatches(PillColors, c2) { c2 = it }
-                    }
-                    Label("Background")
-                    Swatches(PillBackgrounds, bg) { bg = it }
-                }
                 else -> {
                     Title("Review details", null)
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Display name") })
@@ -200,13 +182,29 @@ fun MedEditor(start: MedEntity, modifier: Modifier, onClose: () -> Unit) {
                         label = { Text("How many ${form.unitWord}s you have (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes (optional)") }, minLines = 2)
+                    var look by remember { mutableStateOf(false) }
+                    CardLink({ look = !look }) { Text(if (look) "Hide the look" else "Change how it looks") }
+                    if (look) {
+                        if (form == MedForm.Tablet) {
+                            Label("Shape")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TabletShapes.forEach { s -> Choice(s, shape == s) { shape = s } } }
+                        }
+                        Label(if (form == MedForm.Capsule) "Left side" else "Colour")
+                        Swatches(PillColors, c1) { c1 = it }
+                        if (form != MedForm.Tablet) {
+                            Label(if (form == MedForm.Capsule) "Right side" else "Cap and details")
+                            Swatches(PillColors, c2) { c2 = it }
+                        }
+                        Label("Background")
+                        Swatches(PillBackgrounds, bg) { bg = it }
+                    }
                 }
             }
         }
         Button(
             {
                 if (step < steps.lastIndex) step++
-                else { BatbloomApp.instance.appScope.launch { Meds.save(ctx, build()) }; onClose() }
+                else { com.malluwayne.batbloom.Nav.wantNotifications(ctx); BatbloomApp.instance.appScope.launch { Meds.save(ctx, build()) }; onClose() }
             },
             Modifier.fillMaxWidth().padding(vertical = 8.dp), enabled = canNext,
         ) { Text(if (step < steps.lastIndex) "Next" else if (isNew) "Add medication" else "Save") }
@@ -347,13 +345,13 @@ private fun ScheduleStep(
                         if (ph.times.size > 1) TextButton({ phases[pi] = ph.copy(times = ph.times.toMutableList().also { it.removeAt(ti) }) }) { Text("\u2715", color = Muted) }
                     }
                 }
-                TextButton({
+                CardLink({
                     val last = ph.times.maxOfOrNull { it.time } ?: LocalTime.of(8, 0)
                     phases[pi] = ph.copy(times = ph.times + MedTime(freeTime(last.plusHours(12).withMinute(0), ph.times.map { it.time })))
                 }) { Text("+ Add a time") }
             }
         }
-        TextButton({
+        CardLink({
             val last = phases.last()
             phases.add(com.malluwayne.batbloom.meds.Phase(last.to + 1, last.to + 7, last.times))
         }) { Text("+ Add a step") }
@@ -372,7 +370,7 @@ private fun ScheduleStep(
                 if (times.size > 1) TextButton({ times.removeAt(i) }) { Text("✕", color = Muted) }
             }
         }
-        TextButton({
+        CardLink({
             val last = times.maxOfOrNull { it.time } ?: LocalTime.of(8, 0)
             times.add(MedTime(freeTime(last.plusHours(4).withMinute(0), times.map { it.time })))
         }) { Text("+ Add a time") }

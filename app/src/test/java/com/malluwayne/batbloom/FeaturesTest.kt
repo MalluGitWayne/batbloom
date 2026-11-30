@@ -10,7 +10,6 @@ import com.malluwayne.batbloom.data.Status
 import com.malluwayne.batbloom.data.Tags
 import com.malluwayne.batbloom.data.UnlockEntity
 import com.malluwayne.batbloom.focus.Rules
-import com.malluwayne.batbloom.guard.TimeGuard
 import com.malluwayne.batbloom.stats.Revision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,18 +27,6 @@ class FeaturesTest {
         plannedMinutes = 50, tag = Tags.FMGE, subject = subject, plantId = "moonflower",
         status = if (ok) Status.DONE else Status.FAILED,
     )
-
-    @Test fun timeGuard() {
-        val m = TimeGuard.parse("com.instagram.android=30;com.google.android.youtube=45;bad;x=;=5")
-        assertEquals(mapOf("com.instagram.android" to 30, "com.google.android.youtube" to 45), m)
-        assertEquals(m, TimeGuard.parse(TimeGuard.format(m)))
-        assertEquals(0, TimeGuard.level(29, 30))
-        assertEquals(1, TimeGuard.level(30, 30))
-        assertEquals(2, TimeGuard.level(45, 30))
-        assertTrue(TimeGuard.shouldRemind(1, 0))
-        assertFalse(TimeGuard.shouldRemind(1, 1))
-        assertTrue(TimeGuard.shouldRemind(2, 1))
-    }
 
     @Test fun stopwatch() {
         assertFalse(Rules.stopwatchCounts(9 * 60_000L + 59_000))

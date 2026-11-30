@@ -3,6 +3,8 @@
 package com.malluwayne.batbloom.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Home
@@ -105,6 +107,9 @@ fun SettingsScreen(modifier: Modifier) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        TextButton({ com.malluwayne.batbloom.Nav.tab.value = TabIds.HOME }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null); Text("Home")
+        }
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
         // Theme: one tap, always visible.
@@ -146,7 +151,6 @@ fun SettingsScreen(modifier: Modifier) {
                 }
                 androidx.compose.material3.Switch(weekly, { prefs.setWeekly(it); com.malluwayne.batbloom.guard.Reminders.scheduleAll(ctx) })
             }
-            TimeGuardSection(now)
             if (custom.isNotEmpty()) SubSection("Custom tags") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     custom.forEach { t -> InputChip(false, { prefs.removeTag(t) }, { Text("$t  ✕") }) }

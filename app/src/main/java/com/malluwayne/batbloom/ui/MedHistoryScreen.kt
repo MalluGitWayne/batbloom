@@ -77,7 +77,7 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("‹ Medications") }
+            BackLink("Medications", onBack)
             Spacer(Modifier.weight(1f))
             TextButton({ shareCsv(ctx, shown) }, enabled = shown.isNotEmpty()) { Text("Share") }
         }

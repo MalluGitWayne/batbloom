@@ -250,7 +250,7 @@ fun MedsScreen(modifier: Modifier) {
                     onClick = { detailId = m.id },
                 )
             }
-            if (active.isEmpty() && !courseOn) TextButton({ editing = newMed(today) }) { Text("+ Add a medication") }
+            if (active.isEmpty() && !courseOn) CardLink({ editing = newMed(today) }) { Text("+ Add a medication") }
         }
         if (archived.isNotEmpty()) SectionCard("Archived") {
             archived.forEach { m -> MedListRow({ PillArt(m, 40.dp) }, m.name, "Archived", onClick = { detailId = m.id }) }

@@ -1,5 +1,8 @@
 package com.malluwayne.batbloom.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,9 +52,9 @@ data class Palette(
 
 // Neutral greys like iOS's grouped lists: a plain background, cards one step lighter (or white), no borders.
 // [lavender] is the accent: each tab swaps in its own colour (see TabAccent). Teal means done, gold means late.
-val DarkPalette = Palette(Color(0xFF7D7AFF), Color(0xFF63E6BE), Color(0xFFFFB340), Color(0xFF111113), Color(0xFF1E1E21), Color(0xFF98989F), false)
+val DarkPalette = Palette(Color(0xFF7D7AFF), Color(0xFF30D158), Color(0xFFFFB340), Color(0xFF111113), Color(0xFF1E1E21), Color(0xFF98989F), false)
 val OledPalette = DarkPalette.copy(night = Color(0xFF000000), panel = Color(0xFF161618), muted = Color(0xFF8E8E93))
-val LightPalette = Palette(Color(0xFF5856D6), Color(0xFF00896F), Color(0xFFC46A00), Color(0xFFF2F2F7), Color(0xFFFFFFFF), Color(0xFF6E6E73), true)
+val LightPalette = Palette(Color(0xFF5856D6), Color(0xFF1F8A3A), Color(0xFFC46A00), Color(0xFFF2F2F7), Color(0xFFFFFFFF), Color(0xFF6E6E73), true)
 
 /**
  * Each part of the app has its own colour, the way Apple's apps do: buttons, switches, charts and headers on that
@@ -171,12 +174,21 @@ fun resolvePalette(mode: ThemeMode): Palette = when (mode) {
 }
 
 private val type = androidx.compose.material3.Typography().let { t ->
+    // Android's default styles space letters out; every style is set tight here, as on iOS.
+    fun androidx.compose.ui.text.TextStyle.tight() = copy(letterSpacing = 0.sp)
     t.copy(
+        displayLarge = t.displayLarge.tight(), displayMedium = t.displayMedium.tight(), displaySmall = t.displaySmall.tight(),
+        headlineLarge = t.headlineLarge.tight(),
         headlineMedium = t.headlineMedium.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
         headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+        titleLarge = t.titleLarge.tight(),
         titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-        bodyMedium = t.bodyMedium.copy(lineHeight = 20.sp),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+        titleSmall = t.titleSmall.tight(),
+        bodyLarge = t.bodyLarge.tight(),
+        bodyMedium = t.bodyMedium.copy(lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodySmall = t.bodySmall.tight(),
+        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+        labelMedium = t.labelMedium.tight(), labelSmall = t.labelSmall.tight(),
     )
 }
 
@@ -347,3 +359,22 @@ fun rememberResumeCount(): Long {
     }
     return count
 }
+
+/** The small grey arrow at the end of a row that opens something. */
+@Composable
+fun Chevron() = androidx.compose.material3.Icon(
+    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Muted, modifier = Modifier.size(22.dp),
+)
+
+/** A text link inside a card, starting flush with the card's text (a plain TextButton is indented by its padding). */
+@Composable
+fun CardLink(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+    androidx.compose.material3.TextButton(onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), content = content)
+
+/** "‹ Medications": the way back at the top of a sub-screen. */
+@Composable
+fun BackLink(label: String, onBack: () -> Unit) =
+    androidx.compose.material3.TextButton(onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 0.dp, end = 12.dp)) {
+        androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null)
+        Text(label)
+    }

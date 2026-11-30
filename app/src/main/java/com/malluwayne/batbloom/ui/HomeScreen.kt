@@ -2,6 +2,7 @@ package com.malluwayne.batbloom.ui
 
 import com.malluwayne.batbloom.focus.FocusEngine
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
@@ -53,6 +54,7 @@ import java.time.temporal.ChronoUnit
 
 /** Tab numbers (fixed; see MainActivity's Tab). */
 object TabIds {
+    const val HOME = 6
     const val FOCUS = 0
     const val GARDEN = 1
     const val QUIT = 2
@@ -93,10 +95,13 @@ fun HomeScreen(modifier: Modifier) {
                 )
                 Text(DateTimeFormatter.ofPattern("EEEE, d MMMM").format(today), color = Muted, fontSize = 13.sp)
             }
+            androidx.compose.material3.IconButton({ Nav.tab.value = TabIds.SETTINGS }) {
+                androidx.compose.material3.Icon(Icons.Filled.Settings, "Settings", tint = Muted)
+            }
         }
         UpdateBanner { Nav.tab.value = TabIds.SETTINGS }
 
-        // Each card is a block; Settings › Home sets their order and which show.
+        // Each card is a block; Settings > Home sets their order and which show.
         val cards: Map<String, @Composable () -> Unit> = mapOf(
             "focus" to {
             // Focus + garden: a card like the others, in Focus purple. The plant keeps a small night tile so its glow shows.
@@ -173,7 +178,7 @@ fun HomeScreen(modifier: Modifier) {
                                     )
                                 }
                             }
-                            Text("›", color = Muted, fontSize = 22.sp)
+                            Chevron()
                         }
                         Meter(all.count { it.done }.toFloat() / all.size, TabAccent.Meds.color())
                     }
@@ -200,7 +205,7 @@ fun HomeScreen(modifier: Modifier) {
                                     Text("${rupees(p.moneySaved)} saved · ${p.notSmoked} not smoked", color = Muted, fontSize = 13.sp)
                                 }
                             }
-                            Text("›", color = Muted, fontSize = 22.sp)
+                            Chevron()
                         }
                     }
                 }
@@ -226,7 +231,7 @@ fun HomeScreen(modifier: Modifier) {
                                 color = Muted, fontSize = 13.sp,
                             )
                         }
-                        Text("›", color = Muted, fontSize = 22.sp)
+                        Chevron()
                     }
                     if (goal > 0) Meter((stats.fmgeTodayMinutes.toFloat() / goal).coerceAtMost(1f), TabAccent.Exam.color())
                 }
@@ -245,7 +250,7 @@ fun HomeScreen(modifier: Modifier) {
                         Text("${Badges.points(earned)} pts · ${earned.size} of ${Badges.all.size}", fontWeight = FontWeight.Bold)
                         latest?.let { Text("Latest: ${it.title}", color = Muted, fontSize = 13.sp) }
                     }
-                    Text("›", color = Muted, fontSize = 22.sp)
+                    Chevron()
                 }
             }
             },

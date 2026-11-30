@@ -294,23 +294,7 @@ class Prefs(context: Context) {
         runCatching { com.malluwayne.batbloom.widget.BloomWidget.refresh(com.malluwayne.batbloom.BatbloomApp.instance) }
     }
 
-    // --- Time Guard and reminders ---
-
-    /** Daily limits in minutes per app package. */
-    private val _guard = MutableStateFlow(com.malluwayne.batbloom.guard.TimeGuard.parse(sp.getString("guard", "")!!))
-    val guard: StateFlow<Map<String, Int>> = _guard
-    fun setGuard(m: Map<String, Int>) {
-        sp.edit { putString("guard", com.malluwayne.batbloom.guard.TimeGuard.format(m)) }; _guard.value = m
-    }
-    fun guardReminded(day: String, pkg: String): Int = sp.getInt("gl_${day}_$pkg", 0)
-    fun setGuardReminded(day: String, pkg: String, level: Int) {
-        // Old days' entries are dropped so this doesn't grow forever.
-        val old = sp.all.keys.filter { it.startsWith("gl_") && !it.startsWith("gl_${day}_") }
-        sp.edit {
-            old.forEach { remove(it) }
-            putInt("gl_${day}_$pkg", level)
-        }
-    }
+    // --- Reminders ---
 
     private val _fmgeReminder = MutableStateFlow(sp.getBoolean("fmge_rem", true))
     val fmgeReminder: StateFlow<Boolean> = _fmgeReminder

@@ -256,7 +256,7 @@ fun ExamScreen(modifier: Modifier) {
                     if (s.minutes > 0) Meter(s.minutes.toFloat() / max, Lavender, height = 4.dp)
                 }
             }
-            if (list.size > 8) TextButton({ showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all ${list.size} subjects") }
+            if (list.size > 8) CardLink({ showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all ${list.size} subjects") }
         }
 
         // Mock tests
@@ -284,7 +284,7 @@ fun ExamScreen(modifier: Modifier) {
                         Row(Modifier.fillMaxWidth().clickable { study(w.subject) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(w.subject, Modifier.weight(1f), fontSize = 13.sp)
                             Text("${w.percent}% · ${w.correct}/${w.asked}", color = if (w.percent >= ExamPlan.PASS_PERCENT) Muted else Gold, fontSize = 13.sp)
-                            Text("  Study ›", color = Lavender, fontSize = 13.sp)
+                            Text("  Study", color = Lavender, fontSize = 13.sp)
                         }
                     }
                     androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -296,7 +296,7 @@ fun ExamScreen(modifier: Modifier) {
                     }
                 }
             }
-            TextButton({ addTest = true }) { Text("+ Add a result") }
+            CardLink({ addTest = true }) { Text("+ Add a result") }
         }
         Spacer(Modifier.height(8.dp))
     }

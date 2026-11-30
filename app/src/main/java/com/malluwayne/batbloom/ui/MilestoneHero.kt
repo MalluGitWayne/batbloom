@@ -77,9 +77,7 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
     val reached = Milestones.reached(sinceQuit)
     val started = !sinceQuit.isNegative
     val step by animateFloatAsState(Milestones.stepProgress(sinceQuit), tween(900), label = "ring")
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.35f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "p",
-    )
+    val pulse = 0.8f
     val whenFmt = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a")
     val chevron by animateFloatAsState(if (open) 180f else 0f, label = "chev")
 

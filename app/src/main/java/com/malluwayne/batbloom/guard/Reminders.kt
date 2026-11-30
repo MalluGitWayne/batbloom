@@ -24,9 +24,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** Time Guard checks (every 15 minutes) and the daily FMGE study reminder. */
+/** The daily FMGE study reminder, health milestones, the weekly summary and the backup check. */
 object Reminders {
-    private const val CH_GUARD = "guard"
     private const val CH_STUDY = "study"
     const val ACTION_GUARD = "batbloom.GUARD_CHECK"
     const val ACTION_FMGE = "batbloom.FMGE_REMINDER"
@@ -54,9 +53,8 @@ object Reminders {
         nm.createNotificationChannel(NotificationChannel(CH_WEEKLY, "Weekly summary", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "Sunday evening: your focus, doses and cravings against last week"
         })
-        nm.createNotificationChannel(NotificationChannel(CH_GUARD, "Time Guard", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "When an app passes its daily limit"
-        })
+        // Daily app limits were removed: its channel goes too.
+        nm.deleteNotificationChannel("guard")
         nm.createNotificationChannel(NotificationChannel(CH_MILESTONE, "Health milestones", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "When you reach a smoke-free health milestone"
         })
@@ -74,10 +72,8 @@ object Reminders {
     fun scheduleAll(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java)
         val prefs = app(c).prefs
-        // Time Guard: every 15 minutes while any app is guarded.
-        val guard = pi(c, ACTION_GUARD, 200)
-        if (prefs.guard.value.isEmpty()) am.cancel(guard)
-        else am.setInexactRepeating(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 60_000, AlarmManager.INTERVAL_FIFTEEN_MINUTES, guard)
+        // Daily app limits were removed: stop the 15-minute check an older version may have left running.
+        am.cancel(pi(c, ACTION_GUARD, 200))
         scheduleMilestone(c)
         // Weekly backup: checked daily (cheap), writes only when a week has passed.
         // At a fixed time (next 3 AM), so setting it again on every app start doesn't keep pushing it back.
@@ -140,60 +136,6 @@ object Reminders {
             .setAutoCancel(true)
             .build()
         com.malluwayne.batbloom.Notify.post(c, 41, n)
-    }
-
-    /**
-     * Minutes each guarded app has been on screen today, added up from the open/close events (Android's own
-     * daily totals can lag by hours). An app that is open right now counts up to this moment.
-     */
-    fun usageToday(c: Context, pkgs: Collection<String>): Map<String, Int> {
-        if (!Device.hasUsageAccess(c) || pkgs.isEmpty()) return emptyMap()
-        val usm = c.getSystemService(UsageStatsManager::class.java)
-        val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val now = System.currentTimeMillis()
-        val events = runCatching { usm.queryEvents(start, now) }.getOrNull() ?: return emptyMap()
-        val e = android.app.usage.UsageEvents.Event()
-        val openSince = HashMap<String, Long>()
-        val total = HashMap<String, Long>()
-        @Suppress("DEPRECATION")
-        while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            val pkg = e.packageName ?: continue
-            if (pkg !in pkgs) continue
-            when (e.eventType) {
-                android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND -> openSince.putIfAbsent(pkg, e.timeStamp)
-                android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND -> openSince.remove(pkg)?.let { total[pkg] = (total[pkg] ?: 0) + (e.timeStamp - it) }
-            }
-        }
-        openSince.forEach { (pkg, t) -> total[pkg] = (total[pkg] ?: 0) + (now - t) }
-        return pkgs.associateWith { ((total[it] ?: 0L) / 60_000).toInt() }
-    }
-
-    @Synchronized
-    fun checkGuard(c: Context) {
-        val prefs = app(c).prefs
-        val limits = prefs.guard.value
-        val day = LocalDate.now().toString()
-        usageToday(c, limits.keys).forEach { (pkg, used) ->
-            val limit = limits[pkg] ?: return@forEach
-            val level = TimeGuard.level(used, limit)
-            if (!TimeGuard.shouldRemind(level, prefs.guardReminded(day, pkg))) return@forEach
-            prefs.setGuardReminded(day, pkg, level)
-            val name = Device.appLabel(c, pkg)
-            val open = PendingIntent.getActivity(
-                c, 202, Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_FOCUS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            val n = NotificationCompat.Builder(c, CH_GUARD)
-                .setSmallIcon(R.drawable.ic_stat_bloom)
-                .setContentTitle(if (level == 1) "$name: daily limit reached" else "$name: well past your limit")
-                .setContentText("${Rules.formatMinutes(used)} today (limit ${Rules.formatMinutes(limit)}). Plant something instead?")
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .addAction(0, "Start focusing", open)
-                .build()
-            com.malluwayne.batbloom.Notify.post(c, 20_000 + (pkg.hashCode() and 0xFFF), n)
-        }
     }
 
     suspend fun notifyStudy(c: Context) {
@@ -290,7 +232,6 @@ class ReminderReceiver : BroadcastReceiver() {
         app.appScope.launch {
             try {
                 when (intent.action) {
-                    Reminders.ACTION_GUARD -> Reminders.checkGuard(context)
                     Reminders.ACTION_FMGE -> { Reminders.notifyStudy(context); Reminders.scheduleAll(context) }
                     Reminders.ACTION_BACKUP -> com.malluwayne.batbloom.data.AutoBackup.runIfDue(context)
                     Reminders.ACTION_WEEKLY -> {

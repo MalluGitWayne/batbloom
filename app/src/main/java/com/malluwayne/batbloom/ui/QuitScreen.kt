@@ -182,23 +182,13 @@ fun QuitScreen(modifier: Modifier) {
                     else if (perDay > 0) "About ${((treat.price - p.moneySaved) / perDay).roundToInt().coerceAtLeast(1)} more smoke-free days" else "",
                     color = Muted, fontSize = 12.sp,
                 )
-            } else SectionCard(modifier = Modifier.clickable { setup = true }) {
-                Text("Saving for something?", fontWeight = FontWeight.SemiBold)
-                Text("Add a treat and watch the money you don't spend on cigarettes add up. Tap to add one.", color = Muted, fontSize = 13.sp)
             }
         }
 
-        // Why I'm quitting
-        if (reason.isNotBlank()) Column(
-            Modifier.fillMaxWidth().background(
-                Brush.linearGradient(listOf(Color(0xFF3B2B4F), Color(0xFF1E1B33))), RoundedCornerShape(22.dp),
-            ).clickable { setup = true }.padding(18.dp),
-        ) {
-            Text("WHY I'M QUITTING", color = Color(0xFFB9A3FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Text("“$reason”", color = Color.White, fontSize = 18.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(top = 6.dp))
-        } else SectionCard(modifier = Modifier.clickable { setup = true }) {
-            Text("Why are you quitting?", fontWeight = FontWeight.SemiBold)
-            Text("Write your reason. It shows here to keep you going. Tap to add it.", color = Muted, fontSize = 13.sp)
+        // Why I'm quitting (written in Edit)
+        if (reason.isNotBlank()) SectionCard(modifier = Modifier.clickable { setup = true }) {
+            Text("Why I'm quitting", color = Lavender, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(reason, fontSize = 17.sp)
         }
 
         // Cravings: how often, and what sets them off
@@ -252,7 +242,7 @@ fun QuitScreen(modifier: Modifier) {
         Spacer(Modifier.height(8.dp))
     }
 
-    if (setup) QuitSetupDialog(firstRun = !setupDone) { saved -> setup = false; if (saved) prefs.setSmokingSetupDone() }
+    if (setup) QuitSetupDialog(firstRun = !setupDone) { saved -> setup = false; if (saved) { prefs.setSmokingSetupDone(); com.malluwayne.batbloom.Nav.wantNotifications(ctx) } }
     if (breathe) BreathingDialog { done, trigger ->
         breathe = false
         trigger?.let { prefs.addCraving(com.malluwayne.batbloom.quit.Craving(System.currentTimeMillis(), it)) }
@@ -298,7 +288,7 @@ private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(280.dp)) {
                 val r = size.minDimension / 2 * scale.value
                 drawCircle(Brush.radialGradient(listOf(Color(0x557FE3D0), Color.Transparent), center, r * 1.35f), r * 1.35f)
-                drawCircle(Brush.radialGradient(listOf(Color(0xFF7FE3D0), Color(0xFF2E7D74)), center, r), r)
+                drawCircle(Brush.radialGradient(listOf(Color(0xFF30D158), Color(0xFF1F8A3A)), center, r), r)
             }
             Spacer(Modifier.height(30.dp))
             Text(if (left > 0) "${left / 60}:${"%02d".format(left % 60)} left" else "The craving should be easing now.", color = Color(0xFFCBD2F0))
@@ -313,7 +303,7 @@ private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
                     val on = trigger == t
                     Text(
                         t, color = if (on) Color(0xFF0B2A26) else Color(0xFFCBD2F0), fontSize = 13.sp,
-                        modifier = Modifier.background(if (on) Color(0xFF7FE3D0) else Color(0x22FFFFFF), RoundedCornerShape(50))
+                        modifier = Modifier.background(if (on) Color(0xFF30D158) else Color(0x22FFFFFF), RoundedCornerShape(50))
                             .clickable { trigger = if (on) "" else t }.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }

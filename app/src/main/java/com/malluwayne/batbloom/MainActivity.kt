@@ -51,9 +51,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         setContent {
             val mode by BatbloomApp.instance.prefs.theme.collectAsState()
             val palette = com.malluwayne.batbloom.ui.resolvePalette(mode)
@@ -73,12 +70,6 @@ class MainActivity : ComponentActivity() {
         // the background) or it's reopened from Recents, the old "start focus" intent comes back: ignore it.
         val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (savedInstanceState == null && !fromHistory) handle(intent)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // Time Guard also checks whenever you open Batbloom (besides its 15-minute timer).
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.malluwayne.batbloom.guard.Reminders.checkGuard(this@MainActivity) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -133,6 +124,7 @@ object Starter {
     fun fromPrefs(context: Context) {
         val p = BatbloomApp.instance.prefs
         val tag = p.tag.value
+        Nav.wantNotifications(context)
         FocusEngine.start(
             context,
             FocusEngine.Request(
@@ -155,6 +147,22 @@ object Nav {
     val garden = MutableStateFlow(0)
     /** Opens the craving breathing exercise on the Quit tab (from the shortcut). */
     val breathe = MutableStateFlow(false)
+
+    /** Set when something that needs notifications was just set up; the app then explains and asks once. */
+    val askNotifications = MutableStateFlow(false)
+
+    /**
+     * Call when the user starts a session, adds a medication or sets up the quit tracker: the first time, if
+     * notifications aren't allowed yet, they're asked for with the reason. Never more than once on its own (Settings >
+     * Permissions always has the switch).
+     */
+    fun wantNotifications(c: Context) {
+        if (Notify.allowed(c)) return
+        val sp = c.getSharedPreferences("asks", Context.MODE_PRIVATE)
+        if (sp.getBoolean("notifications", false)) return
+        sp.edit().putBoolean("notifications", true).apply()
+        askNotifications.value = true
+    }
 }
 
 private enum class Tab(val label: String, val icon: ImageVector, val accent: com.malluwayne.batbloom.ui.TabAccent) {
@@ -170,7 +178,8 @@ private enum class Tab(val label: String, val icon: ImageVector, val accent: com
 
 /** The order tabs show in the bar. */
 /** Garden isn't in the bar: it opens from Home and Focus. */
-private val TabOrder = listOf(Tab.Home, Tab.Focus, Tab.Exam, Tab.Quit, Tab.Meds, Tab.Settings)
+/** Five at most, as on iOS: Settings opens from the gear on Home. */
+private val TabOrder = listOf(Tab.Home, Tab.Focus, Tab.Exam, Tab.Quit, Tab.Meds)
 
 @Composable
 private fun AppRoot() {
@@ -185,6 +194,7 @@ private fun AppRoot() {
     // Back goes Home first (Garden goes back to where it was opened from: Home).
     BackHandler(enabled = tab != Tab.Home.ordinal) { Nav.tab.value = Tab.Home.ordinal }
     InstallConfirmLauncher()
+    NotificationAsk()
     com.malluwayne.batbloom.ui.AchievementCelebrations()
     Scaffold(
         bottomBar = {
@@ -193,7 +203,7 @@ private fun AppRoot() {
                 TabOrder.filter { it !in hidden }.forEach { t ->
                     val i = t.ordinal
                     NavigationBarItem(
-                        selected = tab == i || (t == Tab.Focus && tab == Tab.Garden.ordinal),
+                        selected = tab == i || (t == Tab.Focus && tab == Tab.Garden.ordinal) || (t == Tab.Home && tab == Tab.Settings.ordinal),
                         onClick = { Nav.tab.value = i },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                             // Settings is grey, so when chosen it shows in full white (black in Light) instead.
@@ -229,4 +239,27 @@ private fun AppRoot() {
             }
         }
     }
+}
+
+/** One short explanation, then Android's own prompt. Shown the first time notifications are actually needed. */
+@Composable
+private fun NotificationAsk() {
+    val ask by Nav.askNotifications.collectAsState()
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    if (!ask) return
+    if (Build.VERSION.SDK_INT < 33) { Nav.askNotifications.value = false; return }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { Nav.askNotifications.value = false },
+        title = { Text("Allow notifications?") },
+        text = { Text("Batbloom uses them for the session timer, dose reminders and milestones. Nothing else.") },
+        confirmButton = {
+            androidx.compose.material3.TextButton({
+                Nav.askNotifications.value = false
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }) { Text("Continue") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton({ Nav.askNotifications.value = false }) { Text("Not now") } },
+    )
 }

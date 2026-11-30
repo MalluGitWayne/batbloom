@@ -76,7 +76,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) { TextButton(onBack) { Text("‹ Medications") } }
+        Row(verticalAlignment = Alignment.CenterVertically) { BackLink("Medications", onBack) }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             PillArt(VareniclineArt, 120.dp)
             Text("Varenicline", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 10.dp))
@@ -119,7 +119,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                     Modifier.weight(1f),
                     color = if (st != null && Doses.lowStock(st)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
-                Text("›", color = Muted, fontSize = 20.sp)
+                Chevron()
             }
         }
 
@@ -130,7 +130,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                 OutlinedButton({ pickTime = "am" }) { Text("Morning ${tf.format(schedule.amTime)}") }
                 OutlinedButton({ pickTime = "pm" }) { Text("Evening ${tf.format(schedule.pmTime)}") }
             }
-            TextButton({ showPlan = !showPlan }) { Text(if (showPlan) "Hide course details" else "Change course details ›") }
+            CardLink({ showPlan = !showPlan }) { Text(if (showPlan) "Hide course details" else "Change course details") }
             if (showPlan) {
                 OutlinedButton({ pickStart = true }) { Text("Change start date") }
                 StepRow("Course length (days)", schedule.courseDays, 7, 200, 7) {

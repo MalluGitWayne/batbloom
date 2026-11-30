@@ -2,6 +2,9 @@
 
 package com.malluwayne.batbloom.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,7 +71,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("‹ Medications") }
+            BackLink("Medications", onBack)
             Spacer(Modifier.weight(1f))
             TextButton(onEdit) { Text("Edit") }
         }
@@ -109,7 +112,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                     color = if (days != null && days <= 7) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                Text("›", color = Muted, fontSize = 20.sp)
+                Chevron()
             }
         }
         if (Frequency.of(m.frequency) != Frequency.AsNeeded) {
@@ -123,8 +126,8 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(DateTimeFormatter.ofPattern("MMMM yyyy").format(month), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton({ month = month.minusMonths(1) }, enabled = month > first) { Text("‹", fontSize = 20.sp) }
-                    TextButton({ month = month.plusMonths(1) }, enabled = month < java.time.YearMonth.from(today)) { Text("›", fontSize = 20.sp) }
+                    androidx.compose.material3.IconButton({ month = month.minusMonths(1) }, enabled = month > first) { androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
+                    androidx.compose.material3.IconButton({ month = month.plusMonths(1) }, enabled = month < java.time.YearMonth.from(today)) { androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
                 }
                 var dayShown by remember { mutableStateOf<LocalDate?>(null) }
                 MonthDots(month, today, onDay = { dayShown = it }) { d ->

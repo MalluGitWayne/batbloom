@@ -58,7 +58,9 @@ class ScreensTest {
         tab("Exam"); rule.onNodeWithText("FMGE preparation").assertIsDisplayed()
         tab("Quit"); rule.onAllNodesWithText("Quit").onFirst().assertIsDisplayed()
         tab("Meds"); rule.onNodeWithText("Medications").assertIsDisplayed()
-        tab("Settings"); rule.onNodeWithText("Tabs").assertIsDisplayed()
+        // Settings opens from the gear on Home (five tabs in the bar).
+        tab("Home"); rule.onNodeWithContentDescription("Settings").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Tabs").assertIsDisplayed()
     }
 
     @Test fun gardenAndAwardsOpenFromHome() {
@@ -85,7 +87,7 @@ class ScreensTest {
     @Test fun addMedicationFlowReachesReview() {
         tab("Meds")
         rule.onNodeWithContentDescription("Add a medication").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("Medication name").assertIsDisplayed()
+        rule.onNodeWithText("New medication").assertIsDisplayed()
         rule.onNodeWithText("Cancel").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Medications").assertIsDisplayed()
     }

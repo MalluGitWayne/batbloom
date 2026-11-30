@@ -385,29 +385,32 @@ private fun RunningView(s: State.Running) {
     var confirm by remember { mutableStateOf(false) }
     var clockMode by remember { mutableStateOf(false) }
     if (clockMode) ClockMode(s, onExit = { clockMode = false })
-    val hasUsage = remember { Device.hasUsageAccess(ctx) }
+    // Centred on the screen: the plant, a large thin timer, then the two quiet buttons.
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
-        val head = listOfNotNull(s.tag, s.subject).joinToString(" · ") + (s.round?.let { "  ·  round $it/${s.request.plan?.rounds}" } ?: "")
+        SkyWithPlant(s.plantId, progress, false, 300)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            clock(if (sw) now - s.startAt else s.endAt - now),
+            fontSize = 72.sp, fontWeight = FontWeight.Light, letterSpacing = (-2).sp,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+        )
+        val head = listOfNotNull(s.tag, s.subject).joinToString(" · ") + (s.round?.let { "  ·  round $it of ${s.request.plan?.rounds}" } ?: "")
         Text(head, color = Muted)
-        SkyWithPlant(s.plantId, progress, false, 340)
-        Text(clock(if (sw) now - s.startAt else s.endAt - now), fontSize = 56.sp, fontWeight = FontWeight.Bold)
-        if (sw) {
-            val enough = Rules.stopwatchCounts(now - s.startAt)
-            Button({ FocusEngine.stop(ctx) }, Modifier.fillMaxWidth()) { Text(if (enough) "Stop & plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") }
-        }
-        Text("${PlantCatalog.byId(s.plantId).name} · ${stageFor(progress).label}", color = Lavender)
 
         s.warningSeconds?.let {
             SectionCard(container = MaterialTheme.colorScheme.errorContainer) {
                 Text("Your plant is wilting! Leave ${s.warningApp ?: "that app"} within ${it}s.", fontWeight = FontWeight.Bold)
             }
         }
-        if (!hasUsage) Text("Leave detection is off", color = Muted, fontSize = 12.sp)
-
+        Spacer(Modifier.height(12.dp))
+        if (sw) {
+            val enough = Rules.stopwatchCounts(now - s.startAt)
+            Button({ FocusEngine.stop(ctx) }, Modifier.fillMaxWidth().height(52.dp)) { Text(if (enough) "Stop and plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ clockMode = true }) { Text("Clock mode") }
             TextButton({ confirm = true }) { Text("Give up", color = MaterialTheme.colorScheme.error) }
@@ -427,13 +430,16 @@ private fun BreakView(s: State.Break) {
     val ctx = LocalContext.current
     val now = rememberNow() + FocusEngine.clockOffset
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
+        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
-        Text(if (s.long) "Long break" else "Short break", style = MaterialTheme.typography.headlineSmall, color = Teal)
         SkyWithPlant(s.request.plantId, 1f, false, 300)
-        Text(clock(s.endAt - now), fontSize = 52.sp, fontWeight = FontWeight.Bold)
+        Text(
+            clock(s.endAt - now), fontSize = 72.sp, fontWeight = FontWeight.Light, letterSpacing = (-2).sp,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+        )
+        Text(if (s.long) "Long break" else "Short break", fontWeight = FontWeight.SemiBold)
         Text(
             "${s.blooms} bloomed so far. Round ${s.nextRound} of ${s.request.plan?.rounds} starts by itself. Apps are free during the break.",
             textAlign = TextAlign.Center, color = Muted,

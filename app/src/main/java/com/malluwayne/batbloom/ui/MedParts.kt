@@ -121,7 +121,7 @@ internal fun MedListRow(art: @Composable () -> Unit, title: String, subtitle: St
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = if (warn) MaterialTheme.colorScheme.error else Muted, fontSize = 13.sp)
         }
-        Text("›", color = Muted, fontSize = 20.sp)
+        Chevron()
     }
 }
 

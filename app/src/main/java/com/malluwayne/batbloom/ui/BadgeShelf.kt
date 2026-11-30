@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -292,67 +293,40 @@ fun AchievementCelebrations() {
     val list = badges ?: return
     LaunchedEffect(list, seen) { if (seen == null) app.prefs.markBadgesSeen(list.map { it.id }) }
     val s = seen ?: return
-    val next = list.filter { it.id !in s && Badges.all.any { b -> b.id == it.id } }.minByOrNull { it.earnedAt } ?: return
-    androidx.compose.runtime.key(next.id) {
-        UnlockCelebration(Badges.byId(next.id)) { app.prefs.markBadgesSeen(listOf(next.id)) }
+    val fresh = list.filter { it.id !in s && Badges.all.any { b -> b.id == it.id } }.sortedBy { it.earnedAt }
+    if (fresh.isEmpty()) return
+    // One banner for everything new (several can arrive together, after a restore for instance), then they're seen.
+    androidx.compose.runtime.key(fresh.map { it.id }) {
+        AchievementBanner(fresh.map { Badges.byId(it.id) }) { app.prefs.markBadgesSeen(fresh.map { it.id }) }
     }
 }
 
+/** A small card that slides in at the top, stays a few seconds and leaves. Tapping it opens Awards. */
 @Composable
-private fun UnlockCelebration(b: Badge, onDone: () -> Unit) {
+private fun AchievementBanner(badges: List<Badge>, onDone: () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    LaunchedEffect(b.id) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
-    val pop = remember(b.id) { Animatable(0f) }
-    val fade = remember(b.id) { Animatable(0f) }
-    LaunchedEffect(b.id) {
-        pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow))
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        shown.animateTo(1f, tween(280))
+        kotlinx.coroutines.delay(4000)
+        shown.animateTo(0f, tween(220))
+        onDone()
     }
-    LaunchedEffect(b.id) { kotlinx.coroutines.delay(350); fade.animateTo(1f, tween(600)) }
-    val spin = rememberInfiniteTransition(label = "rays")
-    val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart), label = "angle")
-    val tc = tierColor(b.tier)
-    val accent = Color(b.accent)
-    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
-            Modifier.fillMaxSize().background(Color(0xE6070816))
-                .clickable(remember { MutableInteractionSource() }, null) {},
-            contentAlignment = Alignment.Center,
+    val b = badges.last()
+    androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).alpha(shown.value)
+                .graphicsLayer { translationY = -(1f - shown.value) * 40f }
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
+                .clickable { com.malluwayne.batbloom.Nav.tab.value = 1; com.malluwayne.batbloom.Nav.garden.value = 2; onDone() }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                Text("ACHIEVEMENT UNLOCKED", color = tc, fontWeight = FontWeight.Black, letterSpacing = 3.sp, fontSize = 13.sp, modifier = Modifier.alpha(fade.value))
-                Box(Modifier.size(320.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val c = Offset(size.width / 2, size.height / 2)
-                        rotate(angle, c) {
-                            repeat(12) { i ->
-                                val a0 = (i * 30f) * PI.toFloat() / 180f
-                                val a1 = (i * 30f + 12f) * PI.toFloat() / 180f
-                                val r = size.minDimension * 0.5f
-                                drawPath(Path().apply {
-                                    moveTo(c.x, c.y); lineTo(c.x + cos(a0) * r, c.y + sin(a0) * r); lineTo(c.x + cos(a1) * r, c.y + sin(a1) * r); close()
-                                }, Brush.radialGradient(listOf(tc.copy(alpha = 0.35f * pop.value.coerceAtMost(1f)), Color.Transparent), c, r))
-                            }
-                        }
-                        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent), c, size.minDimension * 0.4f), size.minDimension * 0.4f, c)
-                    }
-                    BloomBurst(Modifier.fillMaxSize(), tc)
-                    Box(Modifier.scale(pop.value)) { Emblem(b, true, 200.dp, animate = true) }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.alpha(fade.value)) {
-                    Text(b.title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    Text(
-                        "${b.tier.label.uppercase()} · +${b.tier.points} PTS",
-                        color = tc, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
-                        modifier = Modifier.padding(top = 8.dp).background(tc.copy(alpha = 0.16f), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 5.dp),
-                    )
-                    Text(b.text, color = Color(0xFFCBD2F0), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
-                    Button(
-                        onDone, Modifier.padding(top = 24.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = tc, contentColor = Color(0xFF14162C)),
-                    ) { Text("Awesome!", fontWeight = FontWeight.Bold) }
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                    TextButton({ AchievementShare.share(ctx, b, System.currentTimeMillis()) }) { Text("Share", color = tc) }
-                }
+            Emblem(b, true, 40.dp)
+            Column(Modifier.padding(start = 12.dp, end = 6.dp)) {
+                Text(if (badges.size == 1) "Achievement" else "${badges.size} achievements", color = tierText(b.tier), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(b.title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

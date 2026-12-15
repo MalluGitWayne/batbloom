@@ -21,6 +21,11 @@ class Repository(private val db: AppDatabase, scope: kotlinx.coroutines.Coroutin
      */
     val sessions: Flow<List<SessionEntity>> = db.sessions().finished()
         .shareIn(scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), replay = 1)
+    /**
+     * Finished sessions read now from the database. Widgets and reminders use this, not [sessions].first(): that
+     * returns the shared list's last cached copy, which misses a session that just ended once no screen is watching.
+     */
+    suspend fun sessionsNow(): List<SessionEntity> = db.sessions().finishedNow()
     val allowedApps: Flow<Set<String>> = db.allowed().all().map { it.toSet() }
     val badges: Flow<List<BadgeEntity>> = quit.badges()
     /** Finished sessions; plants unlock as this grows. */

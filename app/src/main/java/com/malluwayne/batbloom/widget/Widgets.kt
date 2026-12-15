@@ -34,7 +34,6 @@ import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.plants.PlantCatalog
 import com.malluwayne.batbloom.plants.drawPlant
 import com.malluwayne.batbloom.plants.drawSky
-import kotlinx.coroutines.flow.first
 import com.malluwayne.batbloom.stats.Stats
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -161,7 +160,7 @@ class BloomWidget : AppWidgetProvider() {
             val today = LocalDate.now(zone)
             val since = today.atStartOfDay(zone).toInstant().toEpochMilli()
             // One read of the sessions serves today's numbers, the streak and the little garden.
-            val all = app.repo.sessions.first()
+            val all = app.repo.sessionsNow()
             val s = Stats.compute(all.filter { it.startedAt >= since }, today, zone)
             val goal = prefs.dailyGoal.value
             val st = FocusEngine.state.value

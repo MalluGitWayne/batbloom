@@ -24,8 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,9 +77,20 @@ fun MedsScreen(modifier: Modifier) {
     var courseDetail by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
 
+    var editingStep by remember { mutableIntStateOf(0) }
+    val draftCtx = LocalContext.current
+    // A medication left half-way through (Android closed the app, or the screen was recreated) opens again where it
+    // was. One being edited whose medication has since been deleted is dropped.
+    LaunchedEffect(Unit) {
+        if (editing != null) return@LaunchedEffect
+        val (m, step) = MedDraft.load(draftCtx) ?: return@LaunchedEffect
+        val exists = m.id == 0L || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dao.get(m.id) } != null
+        if (exists) { editingStep = step; editing = m } else MedDraft.clear(draftCtx)
+    }
     editing?.let { m ->
-        BackHandler { editing = null }
-        MedEditor(m, modifier, onClose = { editing = null })
+        val close = { MedDraft.clear(draftCtx); editing = null; editingStep = 0 }
+        BackHandler { close() }
+        MedEditor(m, modifier, editingStep, onClose = close)
         return
     }
     if (history) {
@@ -264,7 +277,9 @@ fun MedsScreen(modifier: Modifier) {
 
     sheet?.let { keys ->
         val group = keys.mapNotNull { allItems[it] }
-        if (group.isEmpty()) sheet = null else LogSheet(group, now) { sheet = null }
+        // Its doses can all go (logged from a notification, or midnight passed): close it in an effect, never by
+        // writing state while drawing.
+        if (group.isEmpty()) LaunchedEffect(keys) { sheet = null } else LogSheet(group, now) { sheet = null }
     }
     askLog?.let { m -> LogAsNeededDialog(m, onDismiss = { askLog = null }) { qty -> BatbloomApp.instance.appScope.launch { Meds.logAsNeeded(ctx, m, qty) }; askLog = null } }
     if (reminderSettings) ReminderSettingsDialog { reminderSettings = false }

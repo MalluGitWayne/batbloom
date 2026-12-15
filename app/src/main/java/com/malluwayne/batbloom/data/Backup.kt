@@ -98,13 +98,7 @@ object Backup {
             JSONObject().put("key", it.key).put("day", it.day).put("mg", it.mg).put("tablets", it.tablets).put("status", it.status).put("actedAt", it.actedAt)
         }))
         put("badges", JSONArray(b.badges.map { JSONObject().put("id", it.id).put("earnedAt", it.earnedAt) }))
-        put("meds", JSONArray(b.meds.map { m ->
-            JSONObject().put("id", m.id).put("name", m.name).put("form", m.form).put("strength", m.strength).put("unit", m.unit)
-                .put("shape", m.shape).put("color1", m.color1).put("color2", m.color2).put("background", m.background)
-                .put("notes", m.notes ?: JSONObject.NULL).put("frequency", m.frequency).put("weekdays", m.weekdays)
-                .put("intervalDays", m.intervalDays).put("times", m.times).put("startDate", m.startDate)
-                .put("endDate", m.endDate ?: JSONObject.NULL).put("stock", m.stock).put("archived", m.archived).put("createdAt", m.createdAt)
-        }))
+        put("meds", JSONArray(b.meds.map { medToJson(it) }))
         put("medLogs", JSONArray(b.medLogs.map { l ->
             JSONObject().put("id", l.id).put("medId", l.medId).put("slot", l.slot ?: JSONObject.NULL).put("status", l.status)
                 .put("quantity", l.quantity).put("actedAt", l.actedAt)
@@ -124,6 +118,24 @@ object Backup {
             }
         })
     }.toString(2)
+
+    /** One medication as JSON: used by backups and by the editor's saved draft. */
+    fun medToJson(m: MedEntity): JSONObject =
+        JSONObject().put("id", m.id).put("name", m.name).put("form", m.form).put("strength", m.strength).put("unit", m.unit)
+            .put("shape", m.shape).put("color1", m.color1).put("color2", m.color2).put("background", m.background)
+            .put("notes", m.notes ?: JSONObject.NULL).put("frequency", m.frequency).put("weekdays", m.weekdays)
+            .put("intervalDays", m.intervalDays).put("times", m.times).put("startDate", m.startDate)
+            .put("endDate", m.endDate ?: JSONObject.NULL).put("stock", m.stock).put("archived", m.archived).put("createdAt", m.createdAt)
+
+    fun medFromJson(o: JSONObject): MedEntity {
+        fun str(k: String) = if (o.isNull(k)) null else o.optString(k)
+        return MedEntity(
+            o.getLong("id"), o.getString("name"), o.getString("form"), o.getDouble("strength"), o.getString("unit"),
+            o.getString("shape"), o.getLong("color1"), o.getLong("color2"), o.getLong("background"), str("notes"),
+            o.getString("frequency"), o.getInt("weekdays"), o.getInt("intervalDays"), o.getString("times"),
+            o.getString("startDate"), str("endDate"), o.getDouble("stock"), o.getBoolean("archived"), o.getLong("createdAt"),
+        )
+    }
 
     class BadBackup(msg: String) : Exception(msg)
 
@@ -164,14 +176,7 @@ object Backup {
             },
             badges = arr("badges").map { BadgeEntity(it.getString("id"), it.getLong("earnedAt")) },
             prefs = prefs,
-            meds = arr("meds").map {
-                MedEntity(
-                    it.getLong("id"), it.getString("name"), it.getString("form"), it.getDouble("strength"), it.getString("unit"),
-                    it.getString("shape"), it.getLong("color1"), it.getLong("color2"), it.getLong("background"), it.str("notes"),
-                    it.getString("frequency"), it.getInt("weekdays"), it.getInt("intervalDays"), it.getString("times"),
-                    it.getString("startDate"), it.str("endDate"), it.getDouble("stock"), it.getBoolean("archived"), it.getLong("createdAt"),
-                )
-            },
+            meds = arr("meds").map { medFromJson(it) },
             medLogs = arr("medLogs").map {
                 MedLogEntity(it.getLong("id"), it.getLong("medId"), it.str("slot"), it.getString("status"), it.getDouble("quantity"), it.getLong("actedAt"))
             },

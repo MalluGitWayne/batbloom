@@ -93,7 +93,8 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
             )
             if (day in 1..schedule.courseDays) Meter(day.toFloat() / schedule.courseDays, Teal)
-            val (am, pm) = schedule.dosesOnDay(day.coerceIn(1, schedule.courseDays))
+            // Outside the course this is (0, 0): "no doses", not day 1's or the last day's doses.
+            val (am, pm) = schedule.dosesOnDay(day)
             Text(
                 "Today: " + listOfNotNull(
                     if (am > 0) "${Doses.formatMg(am)} at ${tf.format(schedule.amTime)}" else null,
@@ -102,7 +103,11 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                 color = Muted, fontSize = 13.sp,
             )
             val taken = doses.count { it.status == DoseStatus.TAKEN }
-            val due = schedule.slotsFrom(schedule.start).count { !it.date.isAfter(today) }
+            // Doses whose time has come, plus any logged early (so a dose taken early never shows more taken than due).
+            val now = java.time.ZonedDateTime.now(zone)
+            val logged = doses.map { it.key }.toSet()
+            val due = schedule.slotsFrom(schedule.start).takeWhile { !it.date.isAfter(today) }
+                .count { !schedule.timeOf(it, zone).isAfter(now) || it.key in logged }
             if (due > 0) Text("$taken of $due doses so far taken", color = Muted, fontSize = 13.sp)
         }
 
@@ -114,7 +119,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                     when {
                         st == null -> "Add how many tablets you have"
                         st.runsOutOn == null -> "${Doses.formatTablets(stockLeft)} of ${Doses.formatMg(strength)} · enough for the course"
-                        else -> "${Doses.formatTablets(stockLeft)} of ${Doses.formatMg(strength)} · until ${st.coveredUntil?.let { DateTimeFormatter.ofPattern("EEE d MMM").format(it) } ?: "today"}"
+                        else -> "${Doses.formatTablets(stockLeft)} of ${Doses.formatMg(strength)} · " + (Doses.coveredText(st)?.let { "until $it" } ?: "not enough for the next dose")
                     },
                     Modifier.weight(1f),
                     color = if (st != null && Doses.lowStock(st)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,

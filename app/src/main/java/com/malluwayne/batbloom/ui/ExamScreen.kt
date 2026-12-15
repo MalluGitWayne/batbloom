@@ -236,6 +236,9 @@ fun ExamScreen(modifier: Modifier) {
                     when {
                         p.started == p.total -> "Every subject started. Keep revising."
                         p.onTrack -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}" + (exam?.let { " · before your exam" } ?: "")
+                        // The exam is today or has passed: there's no "new a week" that could still make it.
+                        exam?.isBefore(today) == true -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}. Your exam date has passed: set the next one to plan again."
+                        exam == today -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}. Your exam is today: good luck!"
                         else -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}, after your exam. Start about ${p.neededPerWeek} new a week to finish in time."
                     },
                     color = if (p.onTrack) Teal else Gold, fontSize = 13.sp,

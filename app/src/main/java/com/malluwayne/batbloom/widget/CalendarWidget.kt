@@ -21,7 +21,6 @@ import com.malluwayne.batbloom.data.SessionEntity
 import com.malluwayne.batbloom.data.Status
 import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.stats.Stats
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -265,7 +264,7 @@ class CalendarWidget : AppWidgetProvider() {
 
     companion object {
         fun update(context: Context) = calendarUpdate(context, CalendarWidget::class.java, { app, today, zone ->
-            Calendars.study(app.repo.sessions.first(), today, zone, app.prefs.dailyGoal.value)
+            Calendars.study(app.repo.sessionsNow(), today, zone, app.prefs.dailyGoal.value)
         }, MainActivity.ACTION_STATS, 15)
     }
 }

@@ -33,7 +33,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
+import androidx.core.content.edit
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,11 +75,11 @@ private val steps = listOf("What", "Schedule", "Review")
 
 /** Adding or editing a medication, one question per page like the Health app. */
 @Composable
-fun MedEditor(start: MedEntity, modifier: Modifier, onClose: () -> Unit) {
+fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val isNew = start.id == 0L
-    var step by remember { mutableIntStateOf(0) }
+    var step by remember { mutableIntStateOf(startStep.coerceIn(0, steps.size - 1)) }
 
     var name by remember { mutableStateOf(start.name) }
     var form by remember { mutableStateOf(MedForm.of(start.form)) }
@@ -112,9 +115,16 @@ fun MedEditor(start: MedEntity, modifier: Modifier, onClose: () -> Unit) {
         startDate = startDate.toString(), endDate = endDate?.toString(), stock = stock.trim().toDoubleOrNull() ?: -1.0,
     )
 
+    // Kept on disk as you go, so Android closing the app (or recreating the screen) half-way through doesn't lose it.
+    val draft = build()
+    LaunchedEffect(draft, step) { MedDraft.save(ctx, draft, step) }
+    // Leaving for another tab drops it, as before; the screen merely being recreated keeps it.
+    DisposableEffect(Unit) { onDispose { if (com.malluwayne.batbloom.Nav.tab.value != com.malluwayne.batbloom.Nav.MEDS) MedDraft.clear(ctx) } }
+
     val scheduleOk = when (freq) {
         Frequency.AsNeeded -> true
-        Frequency.Taper -> phases.isNotEmpty() && phases.all { it.times.isNotEmpty() }
+        // Steps may not share a day: only the first matching step counts, so the other's doses would quietly vanish.
+        Frequency.Taper -> phases.isNotEmpty() && phases.all { it.times.isNotEmpty() } && MedSchedule.phasesOverlap(phases) == null
         else -> times.isNotEmpty() && (freq != Frequency.Weekdays || weekdays != 0)
     }
     val canNext = when (step) {
@@ -165,7 +175,14 @@ fun MedEditor(start: MedEntity, modifier: Modifier, onClose: () -> Unit) {
                     }
                 }
                 1 -> ScheduleStep(
-                    freq, { freq = it }, weekdays, { weekdays = it }, interval, { interval = it }, times, phases,
+                    freq, { f ->
+                        freq = f
+                        // Picking "Changes over time" starts with two steps from the current times (here, not while drawing).
+                        if (f == Frequency.Taper && phases.isEmpty()) {
+                            phases.add(com.malluwayne.batbloom.meds.Phase(1, 7, times.toList()))
+                            phases.add(com.malluwayne.batbloom.meds.Phase(8, 14, times.toList()))
+                        }
+                    }, weekdays, { weekdays = it }, interval, { interval = it }, times, phases,
                     startDate, { startDate = it }, endDate, { endDate = it }, form,
                 )
                 else -> {
@@ -311,11 +328,10 @@ private fun ScheduleStep(
         QtyStepper(q, { v -> if (times.isEmpty()) times.add(MedTime(LocalTime.of(8, 0), v)) else times[0] = times[0].copy(qty = v) }, unitWord)
         Text("No reminders. Log it from the Meds tab whenever you take it.", color = Muted, fontSize = 13.sp)
     } else if (freq == Frequency.Taper) {
-        if (phases.isEmpty()) {
-            phases.add(com.malluwayne.batbloom.meds.Phase(1, 7, times.toList()))
-            phases.add(com.malluwayne.batbloom.meds.Phase(8, 14, times.toList()))
-        }
         Text("For doses that step up or down, like a starter pack or a tapering course. Day 1 is the start date.", color = Muted, fontSize = 13.sp)
+        MedSchedule.phasesOverlap(phases)?.let { (a, b) ->
+            Text("Steps $a and $b share a day. Change their days so each day is in one step.", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        }
         phases.forEachIndexed { pi, ph ->
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -352,8 +368,12 @@ private fun ScheduleStep(
             }
         }
         CardLink({
-            val last = phases.last()
-            phases.add(com.malluwayne.batbloom.meds.Phase(last.to + 1, last.to + 7, last.times))
+            // No steps yet (a saved course whose steps couldn't be read): start at day 1.
+            val last = phases.lastOrNull()
+            phases.add(
+                if (last == null) com.malluwayne.batbloom.meds.Phase(1, 7, times.toList())
+                else com.malluwayne.batbloom.meds.Phase(last.to + 1, last.to + 7, last.times),
+            )
         }) { Text("+ Add a step") }
     } else {
         Label("Times")
@@ -444,4 +464,23 @@ internal fun decimalInput(s: String): String {
     val t = s.replace(',', '.').filter { it.isDigit() || it == '.' }
     val i = t.indexOf('.')
     return if (i < 0) t else t.substring(0, i + 1) + t.substring(i + 1).replace(".", "")
+}
+/**
+ * The medication being added or edited, kept on disk while the editor is open. If Android closes the app half-way
+ * through (or the screen is recreated), the Meds tab opens it again where you were. Cancel, Back, Save and leaving
+ * for another tab clear it.
+ */
+internal object MedDraft {
+    private fun sp(c: android.content.Context) = c.getSharedPreferences("med_draft", android.content.Context.MODE_PRIVATE)
+
+    fun save(c: android.content.Context, m: MedEntity, step: Int) =
+        sp(c).edit { putString("med", com.malluwayne.batbloom.data.Backup.medToJson(m).toString()).putInt("step", step) }
+
+    /** The draft left open and its step, or null (also when it can't be read). */
+    fun load(c: android.content.Context): Pair<MedEntity, Int>? {
+        val json = sp(c).getString("med", null) ?: return null
+        return runCatching { com.malluwayne.batbloom.data.Backup.medFromJson(org.json.JSONObject(json)) to sp(c).getInt("step", 0) }.getOrNull()
+    }
+
+    fun clear(c: android.content.Context) = sp(c).edit { clear() }
 }

@@ -201,9 +201,9 @@ fun SettingsScreen(modifier: Modifier) {
             subtitle = if (toFix == 0) "All set" else "$toFix to fix",
             subtitleColor = if (toFix == 0) null else Gold,
         ) {
-            StatusRow("Usage access (leave detection)", hasUsage, "Turn on") { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            StatusRow("Usage access (leave detection)", hasUsage, "Turn on") { openSystemScreen(ctx, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             StatusRow("Notifications", hasNotif, "Allow") {
-                ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                openSystemScreen(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
             }
             BackgroundSection(now)
         }
@@ -246,10 +246,10 @@ private fun DndRow(now: Long) {
         }
         Switch(on && access, {
             on = it; com.malluwayne.batbloom.focus.Dnd.setEnabled(ctx, it)
-            if (it && !access) ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            if (it && !access) openSystemScreen(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         })
     }
-    if (on && !access) TextButton({ ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }) { Text("Allow access") }
+    if (on && !access) TextButton({ openSystemScreen(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }) { Text("Allow access") }
 }
 
 @Composable

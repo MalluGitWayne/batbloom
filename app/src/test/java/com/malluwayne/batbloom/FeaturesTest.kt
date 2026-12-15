@@ -178,8 +178,10 @@ class AutoBackupTest {
     @org.junit.Test fun due() {
         val week = A.WEEK_MS
         org.junit.Assert.assertTrue(A.isDue(true, true, 0, 1_000))
-        org.junit.Assert.assertFalse(A.isDue(true, true, 1_000, 1_000 + week - 1))
+        org.junit.Assert.assertFalse(A.isDue(true, true, 1_000, 1_000 + 6 * 24 * 3600_000L))
         org.junit.Assert.assertTrue(A.isDue(true, true, 1_000, 1_000 + week))
+        // The daily alarm is inexact: firing 20 minutes earlier than last week still counts, so it doesn't slip a day.
+        org.junit.Assert.assertTrue(A.isDue(true, true, 1_000, 1_000 + week - 20 * 60_000L))
         org.junit.Assert.assertFalse(A.isDue(false, true, 0, 1_000))
         org.junit.Assert.assertFalse(A.isDue(true, false, 0, 1_000))
     }

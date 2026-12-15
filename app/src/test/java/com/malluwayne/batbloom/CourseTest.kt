@@ -73,6 +73,51 @@ class CourseTest {
         assertEquals(d(11, 29), skipToday.coveredUntil)
     }
 
+    @Test fun coveredTextSaysWhenOnlyTheMorningIsCovered() {
+        val today = d(11, 28)
+        // 9 tablets of 1 mg from Day 8: 2 Dec's morning is covered, its evening isn't.
+        assertTrue(Doses.coveredText(Doses.stock(s, 9.0, 1.0, today))!!.startsWith("the morning of "))
+        // 10 tablets cover all of 2 Dec: no "morning of".
+        val ten = Doses.stock(s, 10.0, 1.0, today)
+        assertEquals(d(12, 2), ten.coveredUntil)
+        assertFalse(Doses.coveredText(ten)!!.startsWith("the morning of "))
+        // Not even the next dose.
+        assertNull(Doses.coveredText(Doses.stock(s, 0.0, 1.0, today)))
+    }
+
+    @Test fun missedSlotAfterReboot() {
+        // Day 25 (15 Dec): doses at 8:00 and 20:00. The phone was off at 20:00 and comes back at 20:40.
+        val day = d(12, 15)
+        val back = day.atTime(20, 40).atZone(zone)
+        val missed = s.missedSlot(back, 4)!!
+        assertEquals(day, missed.date)
+        assertFalse(missed.morning)
+        // More than 3 hours later it's too late for a reminder.
+        assertNull(s.missedSlot(day.atTime(23, 1).atZone(zone), 4))
+        // Back at 9:00 the 8:00 dose is offered once, not yesterday's evening one as well.
+        val morning = s.missedSlot(day.atTime(9, 0).atZone(zone), 4)!!
+        assertTrue(morning.morning)
+        assertEquals(day, morning.date)
+        // With a 12-hour "next dose is close" rule, 21:00 is already too close to 8:00 tomorrow: skip, no reminder.
+        assertNull(s.missedSlot(day.atTime(21, 0).atZone(zone), 12))
+        // Before the course starts there's nothing to catch up.
+        assertNull(s.missedSlot(d(11, 20).atTime(9, 0).atZone(zone), 4))
+    }
+
+    @Test fun tooLateNeverOffersADoubleDose() {
+        val day = d(12, 15)
+        val (am, pm) = s.slotsOn(day)
+        val nine = day.atTime(21, 0).atZone(zone)
+        // At 21:00 the missed morning dose is too late (the 20:00 dose has come), the evening one isn't.
+        assertTrue(s.tooLate(am, nine, 4))
+        assertFalse(s.tooLate(pm, nine, 4))
+        // At 10:00 the morning dose can still be taken; a dose still to come is never "too late".
+        assertFalse(s.tooLate(am, day.atTime(10, 0).atZone(zone), 4))
+        assertFalse(s.tooLate(pm, day.atTime(10, 0).atZone(zone), 4))
+        // At 17:00, 3 hours before the evening dose with a 4-hour rule: skip the morning one.
+        assertTrue(s.tooLate(am, day.atTime(17, 0).atZone(zone), 4))
+    }
+
     @Test fun missedDoseRule() {
         val now = d(12, 1).atTime(15, 0).atZone(zone)
         val nextPm = d(12, 1).atTime(20, 0).atZone(zone)

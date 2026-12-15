@@ -144,6 +144,8 @@ object Starter {
 /** Which tab is showing. Widgets and notifications switch tabs through this. */
 object Nav {
     val tab = MutableStateFlow(6) // Home
+    /** The Meds tab's number ([Tab.Meds]). */
+    const val MEDS = 3
     /** Inside the Garden tab: 0 = garden, 1 = stats. */
     val garden = MutableStateFlow(0)
     /** Opens the craving breathing exercise on the Quit tab (from the shortcut). */

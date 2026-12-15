@@ -94,12 +94,32 @@ object DoseAlarms {
     /** Marks [key] taken when tapped (used by the widget's dose button). */
     fun takenIntent(context: Context, key: String): PendingIntent = receiverIntent(context, ACTION_TAKEN, key, 400 + (key.hashCode() and 0xFF))
 
-    /** Today's first dose not yet logged, whatever the time: you can take it early or late. */
+    /**
+     * Today's first dose not yet logged: you can take it early or late, but not once the next dose is close (a
+     * missed morning dose isn't offered in the evening, so the widget never suggests doubling up).
+     */
     suspend fun dueNow(context: Context): DoseSlot? {
         val a = app(context)
         val now = ZonedDateTime.now()
-        return a.prefs.schedule.value.slotsOn(now.toLocalDate()).firstOrNull { a.repo.doseStatus(it.key) == null }
+        val s = a.prefs.schedule.value
+        return s.slotsOn(now.toLocalDate())
+            .firstOrNull { !s.tooLate(it, now, a.prefs.closeHours.value) && a.repo.doseStatus(it.key) == null }
     }
+
+    /**
+     * After a reboot or clock change: shows the reminder for a dose that came due while the phone was off (its alarm
+     * never fired), if it's still worth taking and not logged or already showing.
+     */
+    suspend fun catchUp(context: Context) {
+        val a = app(context)
+        if (!a.prefs.reminders.value) return
+        val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value) ?: return
+        if (a.repo.doseStatus(slot.key) != null || isShowing(context, notifId(slot.key))) return
+        notifyDose(context, slot)
+    }
+
+    fun isShowing(context: Context, id: Int): Boolean =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == id }
 
     fun notifyDose(context: Context, slot: DoseSlot) {
         val prefs = app(context).prefs
@@ -201,8 +221,8 @@ object DoseAlarms {
             .setSmallIcon(R.drawable.ic_stat_bloom)
             .setContentTitle("Tablets running low")
             .setContentText(
-                "${Doses.formatTablets(left)} left: enough until " +
-                    "${java.time.format.DateTimeFormatter.ofPattern("EEE d MMM").format(stock.coveredUntil ?: today)}. Time for a refill.",
+                "${Doses.formatTablets(left)} left: " +
+                    (Doses.coveredText(stock)?.let { "enough until $it" } ?: "not enough for your next dose") + ". Time for a refill.",
             )
             .setAutoCancel(true)
             .build()
@@ -291,7 +311,12 @@ class RescheduleReceiver : BroadcastReceiver() {
         com.malluwayne.batbloom.meds.MedAlarms.ensureChannel(context)
         val pending = goAsync()
         (context.applicationContext as BatbloomApp).appScope.launch {
-            try { com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(context) } finally { pending.finish() }
+            try {
+                // A dose that came due while the phone was off never had its alarm fire: remind about it now.
+                DoseAlarms.catchUp(context)
+                com.malluwayne.batbloom.meds.MedAlarms.catchUp(context)
+                com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(context)
+            } finally { pending.finish() }
         }
         com.malluwayne.batbloom.guard.Reminders.scheduleAll(context)
         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)

@@ -55,6 +55,27 @@ data class DoseSchedule(
     /** The first dose strictly after [now]. */
     fun nextSlot(now: ZonedDateTime): DoseSlot? =
         slotsFrom(now.toLocalDate()).firstOrNull { timeOf(it, now.zone).isAfter(now) }
+
+    /** A missed dose is too late once the next dose is close: then the advice is to skip it, never double up. */
+    fun tooLate(slot: DoseSlot, now: ZonedDateTime, closeHours: Int): Boolean {
+        val due = timeOf(slot, now.zone)
+        if (due.isAfter(now)) return false
+        val next = slotsFrom(slot.date).map { timeOf(it, now.zone) }.firstOrNull { it.isAfter(due) }
+        return Doses.missedAdvice(now, next, closeHours) == Doses.Missed.Skip
+    }
+
+    /**
+     * The dose whose reminder may never have shown (the phone was off or restarting at its time): the latest dose
+     * at or before [now], if it is still within [windowHours] of its time and not so late that the advice is to
+     * skip it. Only ever one, so catching up can't suggest two doses at once.
+     */
+    fun missedSlot(now: ZonedDateTime, closeHours: Int, windowHours: Long = 3): DoseSlot? {
+        val last = slotsFrom(now.toLocalDate().minusDays(1)).takeWhile { !timeOf(it, now.zone).isAfter(now) }.lastOrNull()
+            ?: return null
+        if (now.isAfter(timeOf(last, now.zone).plusHours(windowHours))) return null
+        val next = nextSlot(now)?.let { timeOf(it, now.zone) }
+        return if (Doses.missedAdvice(now, next, closeHours) == Doses.Missed.Skip) null else last
+    }
 }
 
 data class DoseSlot(val date: LocalDate, val morning: Boolean, val mg: Double, val day: Int) {
@@ -124,6 +145,15 @@ object Doses {
             covered = s.date
         }
         return Stock(covered, null, null)
+    }
+
+    /**
+     * "Wed 2 Dec", or "the morning of Wed 2 Dec" when that day's evening dose is no longer covered; null when not
+     * even today's next dose is.
+     */
+    fun coveredText(stock: Stock): String? = stock.coveredUntil?.let {
+        val day = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM").format(it)
+        if (it == stock.runsOutOn) "the morning of $day" else day
     }
 
     /** Warn about 4 days before tablets run out. */

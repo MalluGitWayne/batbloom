@@ -357,7 +357,7 @@ private fun QuitSetupDialog(firstRun: Boolean, onClose: (Boolean) -> Unit) {
     fun save() {
         prefs.setSmoking(
             smoking.copy(
-                perDay = perDay.toIntOrNull() ?: smoking.perDay,
+                perDay = perDay.toIntOrNull()?.takeIf { it >= 0 } ?: smoking.perDay,
                 packSize = pack.toIntOrNull()?.takeIf { it > 0 } ?: smoking.packSize,
                 packPrice = price.toDoubleOrNull() ?: smoking.packPrice,
             ),

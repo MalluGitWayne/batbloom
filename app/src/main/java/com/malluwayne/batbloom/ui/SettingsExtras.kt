@@ -209,6 +209,12 @@ fun BackupSection() {
             confirmButton = {
                 TextButton({
                     pendingRestore = null
+                    // The session in progress lives outside the database and would be written into the restored data
+                    // under an id that may belong to another session there.
+                    if (com.malluwayne.batbloom.focus.FocusEngine.isActive || com.malluwayne.batbloom.focus.LiveSessions.load(ctx) != null) {
+                        message = "A focus session is running. Finish or give it up first, then restore."
+                        return@TextButton
+                    }
                     scope.launch {
                         // A file that can't be loaded leaves the data as it was (the database part is one transaction).
                         runCatching { withContext(Dispatchers.IO) { Backup.restore(ctx, app.db, b) } }
@@ -228,6 +234,17 @@ private fun restartApp(ctx: android.content.Context) {
     Runtime.getRuntime().exit(0)
 }
 
+/**
+ * Opens a system screen. Some phones (Android Go, some makers' builds) don't have every one: then the app's own
+ * info page opens instead, or a short note says so, rather than the app crashing.
+ */
+fun openSystemScreen(ctx: android.content.Context, intent: Intent) {
+    if (runCatching { ctx.startActivity(intent) }.isSuccess) return
+    val info = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri())
+    if (runCatching { ctx.startActivity(info) }.isSuccess) return
+    android.widget.Toast.makeText(ctx, "This phone doesn't have that settings screen", android.widget.Toast.LENGTH_LONG).show()
+}
+
 /** Opens Android's "let this app run in the background" prompt. */
 @SuppressLint("BatteryLife")
 fun askToRunFreely(ctx: android.content.Context) {
@@ -241,9 +258,7 @@ fun BackgroundSection(refreshKey: Long) {
     val unrestricted = remember(refreshKey) { ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName) }
     val maker = Build.MANUFACTURER.lowercase()
     SubSection("Battery") {
-        StatusRow("Run freely in the background", unrestricted, "Allow") {
-            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, ("package:${ctx.packageName}").toUri()))
-        }
+        StatusRow("Run freely in the background", unrestricted, "Allow") { askToRunFreely(ctx) }
         val tip = when {
             listOf("oneplus", "oppo", "realme").any { it in maker } ->
                 "On ${Build.MANUFACTURER}: App info › Battery › allow background activity and auto-launch, and lock Batbloom in Recents."

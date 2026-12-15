@@ -24,6 +24,8 @@ interface SessionDao {
     @Query("UPDATE sessions SET status = 'FAILED', endedAt = startedAt, failReason = 'interrupted' WHERE status = 'RUNNING'")
     suspend fun failStaleRunning()
     @Query("SELECT * FROM sessions WHERE status != 'RUNNING' ORDER BY startedAt DESC") fun finished(): Flow<List<SessionEntity>>
+    /** The same list read straight from the table, for widgets and reminders (never a cached copy). */
+    @Query("SELECT * FROM sessions WHERE status != 'RUNNING' ORDER BY startedAt DESC") suspend fun finishedNow(): List<SessionEntity>
 }
 
 @Dao

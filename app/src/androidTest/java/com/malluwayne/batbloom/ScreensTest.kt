@@ -24,6 +24,11 @@ class ScreensTest {
     @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
 
     @Before fun setUp() {
+        // These tests end any running session and change settings: on a real phone that would wilt a real plant and
+        // hide celebrations not yet shown. They only run on an emulator, unless asked for with
+        // -Pandroid.testInstrumentationRunnerArguments.allowDevice=true.
+        val allowDevice = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("allowDevice") == "true"
+        org.junit.Assume.assumeTrue("Not an emulator: skipped so the phone's data isn't changed", allowDevice || isEmulator())
         // A session left running on the device (the app now picks one up again when reopened) would change every
         // screen these tests look at: end it first.
         val engine = com.malluwayne.batbloom.focus.FocusEngine
@@ -41,6 +46,11 @@ class ScreensTest {
             Nav.tab.value = 6
         }
         rule.waitForIdle()
+    }
+
+    private fun isEmulator(): Boolean {
+        val b = listOf(android.os.Build.FINGERPRINT, android.os.Build.HARDWARE, android.os.Build.PRODUCT).joinToString(" ").lowercase()
+        return listOf("generic", "emulator", "goldfish", "ranchu", "sdk_gphone", "sdk_google").any { it in b }
     }
 
     private fun tab(label: String) {
@@ -75,7 +85,8 @@ class ScreensTest {
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("+10"))
         rule.onNodeWithText("+10").performClick(); rule.waitForIdle()
         val after = com.malluwayne.batbloom.stats.ExamPlan.parseMcq(BatbloomApp.instance.prefs.mcq.value)[java.time.LocalDate.now()] ?: 0
-        assert(after == before + 10) { "expected ${before + 10}, got $after" }
+        // JUnit, not Kotlin's assert(): Android runs tests with JVM assertions off, so assert() never checks anything.
+        org.junit.Assert.assertEquals(before + 10, after)
         rule.runOnUiThread {
             val p = BatbloomApp.instance.prefs
             val m = com.malluwayne.batbloom.stats.ExamPlan.parseMcq(p.mcq.value).toMutableMap()

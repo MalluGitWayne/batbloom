@@ -268,7 +268,7 @@ private fun SetupView() {
             )
         },
         confirmButton = {
-            TextButton({ explainUsage = false; ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Open Usage access") }
+            TextButton({ explainUsage = false; openSystemScreen(ctx, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Open Usage access") }
         },
         dismissButton = { TextButton({ explainUsage = false }) { Text("Not now") } },
     )

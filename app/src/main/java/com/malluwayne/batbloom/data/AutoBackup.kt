@@ -23,9 +23,15 @@ object AutoBackup {
 
     fun fileName(day: LocalDate) = "$PREFIX$day.json"
 
-    /** A backup is due when it's on, a folder is set, and the last one is a week old (or there is none). */
+    /**
+     * Slack for the daily check: its alarm is inexact, so this week's run can come a little earlier in the day than
+     * last week's. Without it the backup would wait a day and drift to every 8 days.
+     */
+    const val SLACK_MS = 12 * 3600_000L
+
+    /** A backup is due when it's on, a folder is set, and the last one is about a week old (or there is none). */
     fun isDue(enabled: Boolean, hasFolder: Boolean, lastMs: Long, nowMs: Long) =
-        enabled && hasFolder && (lastMs <= 0 || nowMs - lastMs >= WEEK_MS)
+        enabled && hasFolder && (lastMs <= 0 || nowMs - lastMs >= WEEK_MS - SLACK_MS)
 
     /** Which of the auto-backup files in the folder to delete so only the newest [keep] remain. */
     fun toDelete(names: List<String>, keep: Int = KEEP): List<String> =

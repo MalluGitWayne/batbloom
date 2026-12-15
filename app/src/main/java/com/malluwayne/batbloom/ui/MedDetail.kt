@@ -165,12 +165,15 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             onDismissRequest = { stockDialog = false },
             title = { Text("How many do you have?") },
             text = {
-                OutlinedTextField(text, { text = it }, label = { Text("${MedForm.of(m.form).unitWord}s left (empty = don't track)") },
+                // Digits and one decimal point (a decimal comma counts as a point), as in the other amount fields: no minus.
+                OutlinedTextField(text, { text = decimalInput(it).take(7) }, label = { Text("${MedForm.of(m.form).unitWord}s left (empty = don't track)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             },
             confirmButton = {
                 TextButton({
-                    val v = text.trim().toDoubleOrNull()
+                    // Empty means "don't track". Something that isn't a number (a lone ".") keeps the dialog open.
+                    val v = text.toDoubleOrNull()
+                    if (text.isNotBlank() && v == null) return@TextButton
                     BatbloomApp.instance.appScope.launch { Meds.save(ctx, m.copy(stock = v ?: -1.0)) }
                     stockDialog = false
                 }) { Text("Save") }

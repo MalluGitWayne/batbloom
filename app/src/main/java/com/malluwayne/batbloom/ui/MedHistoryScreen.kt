@@ -185,5 +185,7 @@ private fun shareCsv(ctx: android.content.Context, entries: List<HistoryEntry>) 
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
             "Share medication history",
         ))
+    }.onFailure {
+        android.widget.Toast.makeText(ctx, "Couldn't share the history: ${it.message}", android.widget.Toast.LENGTH_SHORT).show()
     }
 }

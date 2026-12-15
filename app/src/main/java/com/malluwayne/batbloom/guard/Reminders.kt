@@ -16,7 +16,6 @@ import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.stats.Revision
 import com.malluwayne.batbloom.stats.Stats
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -30,6 +29,7 @@ object Reminders {
     const val ACTION_MILESTONE = "batbloom.MILESTONE"
     const val ACTION_BACKUP = "batbloom.AUTO_BACKUP"
     const val ACTION_WEEKLY = "batbloom.WEEKLY"
+    const val ACTION_MIDNIGHT = "batbloom.MIDNIGHT"
     const val CH_WEEKLY = "weekly"
     private const val CH_MILESTONE = "milestones"
     private const val NOTIF_STUDY = 40
@@ -66,10 +66,28 @@ object Reminders {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** At [at] on the dot when the phone allows exact alarms; an inexact one could come hours late. */
+    private fun setAt(c: Context, at: ZonedDateTime, pi: PendingIntent) {
+        val am = c.getSystemService(AlarmManager::class.java)
+        val ms = at.toInstant().toEpochMilli()
+        if (com.malluwayne.batbloom.quit.DoseAlarms.canExact(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
+    }
+
+    /**
+     * Just after midnight the widgets move on to the new day (today's minutes, the calendars' today, the smoke-free
+     * day count). Without this they'd show yesterday until their next periodic update, up to an hour later.
+     */
+    fun scheduleMidnight(c: Context) {
+        val now = ZonedDateTime.now()
+        setAt(c, now.toLocalDate().plusDays(1).atTime(0, 0, 30).atZone(now.zone), pi(c, ACTION_MIDNIGHT, 208))
+    }
+
     /** Sets (or clears) both alarms from the current settings. */
     fun scheduleAll(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java)
         val prefs = app(c).prefs
+        scheduleMidnight(c)
         // Daily app limits were removed: stop the 15-minute check an older version may have left running.
         am.cancel(pi(c, ACTION_GUARD, 200))
         scheduleMilestone(c)
@@ -86,8 +104,7 @@ object Reminders {
         // on every app start, and must not push a summary that is merely late into next week.
         val weekly = pi(c, ACTION_WEEKLY, 207)
         if (prefs.weekly.value) {
-            val at = weeklyAt(ZonedDateTime.now(), prefs.lastWeeklySummary)
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), weekly)
+            setAt(c, weeklyAt(ZonedDateTime.now(), prefs.lastWeeklySummary), weekly)
         } else am.cancel(weekly)
         // FMGE reminder: once a day at the chosen time.
         val study = pi(c, ACTION_FMGE, 201)
@@ -95,7 +112,7 @@ object Reminders {
         val now = ZonedDateTime.now()
         var at = now.toLocalDate().atTime(prefs.fmgeTime.value).atZone(now.zone)
         if (!at.isAfter(now)) at = at.plusDays(1)
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), study)
+        setAt(c, at, study)
     }
 
     /** An exact alarm at the next health milestone after the quit day starts. */
@@ -140,7 +157,7 @@ object Reminders {
         val a = app(c)
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
-        val sessions = a.repo.sessions.first()
+        val sessions = a.repo.sessionsNow()
 
         val s = Stats.compute(sessions, today, zone)
         val goal = a.prefs.dailyGoal.value
@@ -181,7 +198,7 @@ suspend fun Reminders.notifyWeekly(c: Context) {
     val zone = java.time.ZoneId.systemDefault()
     val now = java.time.LocalDateTime.now()
     val today = now.toLocalDate()
-    val sessions = app.repo.sessions.first()
+    val sessions = app.repo.sessionsNow()
     val week = (6 downTo 0).map { today.minusDays(it.toLong()) }
     // Doses whose time has come, medications and the varenicline course together.
     var due = 0
@@ -240,6 +257,10 @@ class ReminderReceiver : BroadcastReceiver() {
                         app.prefs.lastWeeklySummary = sunday.toString()
                         Reminders.notifyWeekly(context)
                         Reminders.scheduleAll(context)
+                    }
+                    Reminders.ACTION_MIDNIGHT -> {
+                        Reminders.scheduleMidnight(context)
+                        com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                     }
                     Reminders.ACTION_MILESTONE -> {
                         Reminders.notifyMilestone(context)

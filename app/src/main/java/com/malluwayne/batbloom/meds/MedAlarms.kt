@@ -215,6 +215,18 @@ object MedAlarms {
         setAlarm(context, millis(next), pi(context, ACTION_DUE, next.toString(), RC_NEXT))
     }
 
+    /**
+     * After a reboot or clock change: shows the reminder for dose times that passed while the phone was off (their
+     * alarm never fired), for up to 3 hours after each, unless they're logged or already showing.
+     */
+    suspend fun catchUp(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+        val p = app(context).prefs
+        if (!p.reminders.value || !p.medsTab.value) return
+        val meds = app(context).db.meds().allNow()
+        val times = MedSchedule.missedTimes(meds, now, REMIND_FOR_HOURS)
+        times.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
+    }
+
     suspend fun notifyDue(context: Context, at: LocalDateTime, followUp: Boolean) {
         val open = Meds.openAt(context, at)
         if (open.isEmpty()) return

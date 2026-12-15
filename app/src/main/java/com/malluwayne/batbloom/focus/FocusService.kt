@@ -170,7 +170,9 @@ class FocusService : Service() {
         FocusEngine.state.value = r
         showOngoing()
         scheduleAlarm(r.endAt)
-        scope.launch {
+        // In the app's scope, not the service's: giving up at once stops the service and cancels its scope, and the
+        // row must still be written and then closed as given up (not left "running" and later offered as cut off).
+        app.appScope.launch(Dispatchers.Main.immediate) {
             val id = withContext(Dispatchers.IO) {
                 app.repo.startSession(
                     SessionEntity(
@@ -183,7 +185,7 @@ class FocusService : Service() {
             if (now is State.Running && now.startAt == start) { FocusEngine.state.value = now.copy(sessionId = id); persist() }
             // Given up in the instant before its row was written (a round lasts at least 10 minutes).
             else withContext(Dispatchers.IO) { app.repo.finishSession(id, false, now(), "gave up") }
-            BloomWidget.refresh(this@FocusService)
+            BloomWidget.refresh(app)
         }
     }
 

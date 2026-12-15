@@ -50,7 +50,7 @@ class WidgetRenderTest {
             root.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
             root.layout(0, 0, w, h)
             val took = root.findViewById<android.widget.TextView>(R.id.m_took)
-            assert(took.bottom <= h) { "the button doesn't fit at 120dp" }
+            org.junit.Assert.assertTrue("the button doesn't fit at 120dp", took.bottom <= h)
             val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
             root.draw(android.graphics.Canvas(bmp))
             bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, File(out, "meds_$name.png").outputStream())
@@ -71,7 +71,7 @@ class WidgetRenderTest {
             val h = (190 * dm.density).toInt()
             root.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
             root.layout(0, 0, w, h)
-            assert(dose.lineCount == 1) { "label wrapped to ${dose.lineCount} lines at ${dp}dp" }
+            org.junit.Assert.assertEquals("label wrapped at ${dp}dp", 1, dose.lineCount)
             val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
             root.draw(android.graphics.Canvas(bmp))
             bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, File(out, "dose_${dp}dp.png").outputStream())

@@ -37,19 +37,25 @@ data class MedDose(val med: MedEntity, val date: LocalDate, val time: LocalTime,
     val at: LocalDateTime get() = date.atTime(time)
 }
 
-fun slotOf(date: LocalDate, time: LocalTime): String = "${date}T${"%02d:%02d".format(time.hour, time.minute)}"
+// Locale.ROOT: with the phone's own locale, Marathi, Bengali or Arabic phones would write native digits, which
+// LocalTime.parse can't read back.
+fun slotOf(date: LocalDate, time: LocalTime): String = "${date}T${"%02d:%02d".format(java.util.Locale.ROOT, time.hour, time.minute)}"
+
+/** Native digits (०८:००, ۰۸:۰۰) as ASCII, so times saved by older versions in another locale's digits still read. */
+internal fun asciiDigits(s: String): String =
+    if (s.all { it.code < 128 }) s else buildString { s.forEach { c -> append(if (c.isDigit()) ('0' + Character.digit(c, 10)) else c) } }
 
 object MedSchedule {
     val units = listOf("mg", "mcg", "g", "mL", "%", "IU", "units")
 
-    fun parseTimes(s: String): List<MedTime> = s.split(';').mapNotNull { part ->
+    fun parseTimes(s: String): List<MedTime> = asciiDigits(s).split(';').mapNotNull { part ->
         val bits = part.trim().split('*')
         val t = runCatching { LocalTime.parse(bits[0].trim()) }.getOrNull() ?: return@mapNotNull null
         MedTime(t, bits.getOrNull(1)?.toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0)
     }.sortedBy { it.time }
 
     fun formatTimes(l: List<MedTime>): String = l.sortedBy { it.time }.joinToString(";") {
-        "%02d:%02d*%s".format(it.time.hour, it.time.minute, fmtQty(it.qty))
+        "%02d:%02d*%s".format(java.util.Locale.ROOT, it.time.hour, it.time.minute, fmtQty(it.qty))
     }
 
     fun fmtQty(q: Double): String = if (q % 1.0 == 0.0) q.toInt().toString() else q.toString().trimEnd('0').trimEnd('.')
@@ -79,11 +85,19 @@ object MedSchedule {
 
     // --- Tapering: phases are stored in `times` as "1-3=08:00*1|4-7=08:00*1;20:00*1" ---
 
-    fun parsePhases(s: String): List<Phase> = s.split('|').mapNotNull { part ->
+    fun parsePhases(s: String): List<Phase> = asciiDigits(s).split('|').mapNotNull { part ->
         val (range, times) = part.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
         val (a, b) = range.split('-').mapNotNull { it.trim().toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
         Phase(minOf(a, b), maxOf(a, b), parseTimes(times))
     }.sortedBy { it.from }
+
+    /** The first two steps (numbered from 1, in the order given) that share a day, or null when none do. */
+    fun phasesOverlap(l: List<Phase>): Pair<Int, Int>? {
+        for (i in l.indices) for (j in i + 1 until l.size) {
+            if (l[i].from <= l[j].to && l[j].from <= l[i].to) return (i + 1) to (j + 1)
+        }
+        return null
+    }
 
     fun formatPhases(l: List<Phase>): String = l.sortedBy { it.from }.joinToString("|") { "${it.from}-${it.to}=${formatTimes(it.times)}" }
 
@@ -121,6 +135,13 @@ object MedSchedule {
         }
         return null
     }
+
+    /** Scheduled dose times at or before [now] and less than [hours] ago (yesterday's late doses included). */
+    fun missedTimes(meds: List<MedEntity>, now: LocalDateTime, hours: Long): List<LocalDateTime> =
+        listOf(now.toLocalDate().minusDays(1), now.toLocalDate())
+            .flatMap { d -> dosesOn(meds, d).map { it.at } }
+            .filter { !it.isAfter(now) && !now.isAfter(it.plusHours(hours)) }
+            .distinct().sorted()
 
     private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
 

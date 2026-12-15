@@ -26,6 +26,37 @@ class MedScheduleTest {
         assertEquals("08:00*1;20:00*0.5", MedSchedule.formatTimes(t))
     }
 
+    @Test fun timesStayAsciiInAnyLocale() {
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("mr-IN-u-nu-deva")) // Marathi, Devanagari digits
+            val t = listOf(MedTime(LocalTime.of(8, 0), 1.0))
+            assertEquals("08:00*1", MedSchedule.formatTimes(t))
+            assertEquals("2026-11-23T08:00", com.malluwayne.batbloom.meds.slotOf(start, LocalTime.of(8, 0)))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+        // Times an older version saved in native digits still read.
+        assertEquals(listOf(MedTime(LocalTime.of(8, 0), 1.0)), MedSchedule.parseTimes("०८:००*1"))
+        assertEquals(LocalTime.of(20, 30), MedSchedule.parsePhases("1-7=۲۰:۳۰*1").single().times.single().time)
+    }
+
+    @Test fun overlappingTaperSteps() {
+        val p = com.malluwayne.batbloom.meds.Phase(1, 7, emptyList())
+        assertNull(MedSchedule.phasesOverlap(listOf(p, p.copy(from = 8, to = 14))))
+        assertEquals(1 to 2, MedSchedule.phasesOverlap(listOf(p.copy(to = 9), p.copy(from = 8, to = 14))))
+        assertEquals(2 to 3, MedSchedule.phasesOverlap(listOf(p, p.copy(from = 8, to = 14), p.copy(from = 14, to = 20))))
+    }
+
+    @Test fun missedTimesForCatchUp() {
+        val m = med("Daily") // 8:00 and 20:00
+        // Back at 9:30: the 8:00 dose (within 3 hours); yesterday's 20:00 is too old.
+        assertEquals(listOf(start.atTime(8, 0)), MedSchedule.missedTimes(listOf(m), start.atTime(9, 30), 3))
+        // Just after midnight: yesterday's 20:00 still counts.
+        assertEquals(listOf(start.atTime(20, 0)), MedSchedule.missedTimes(listOf(m), start.plusDays(1).atTime(0, 30), 5))
+        assertEquals(emptyList<java.time.LocalDateTime>(), MedSchedule.missedTimes(listOf(m), start.atTime(12, 0), 3))
+    }
+
     @Test fun daily() {
         val m = med("Daily")
         assertFalse(MedSchedule.occursOn(m, start.minusDays(1)))

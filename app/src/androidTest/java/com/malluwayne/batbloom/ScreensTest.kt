@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -41,7 +42,7 @@ class ScreensTest {
             engine.giveUp(BatbloomApp.instance)
             rule.waitUntil(10_000) { !engine.isActive }
         }
-        rule.runOnUiThread { engine.dismiss() }
+        rule.runOnUiThread { engine.dismiss(); com.malluwayne.batbloom.ui.Notice.current.value = null }
         val p = BatbloomApp.instance.prefs
         rule.runOnUiThread {
             p.setSmokingSetupDone()
@@ -69,7 +70,7 @@ class ScreensTest {
     }
 
     @Test fun everyTabOpens() {
-        tab("Focus"); rule.onNodeWithText("Start").performScrollTo().assertIsDisplayed() // below the fold on a small phone
+        tab("Focus"); rule.onNodeWithText("Start").assertIsDisplayed() // always in reach, also on a small phone
         tab("Exam"); rule.onNodeWithText("FMGE preparation").assertIsDisplayed()
         tab("Quit"); rule.onAllNodesWithText("Quit").onFirst().assertIsDisplayed()
         tab("Meds"); rule.onNodeWithText("Medications").assertIsDisplayed()
@@ -161,7 +162,77 @@ class ScreensTest {
         }
     }
 
-    @Test fun addMedicationFlowReachesReview() {
+    /** One tap on Home starts the session; cancelled within seconds it leaves nothing behind. */
+    @Test fun startFromHomeAndCancel() {
+        val engine = com.malluwayne.batbloom.focus.FocusEngine
+        val before = kotlinx.coroutines.runBlocking { BatbloomApp.instance.repo.sessionsNow().size }
+        rule.onNodeWithText("Start focus").performClick()
+        rule.waitUntil(10_000) { (engine.state.value as? com.malluwayne.batbloom.focus.FocusEngine.State.Running)?.let { it.sessionId >= 0 } == true }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Cancel").performClick()
+        rule.waitUntil(10_000) { !engine.isActive }
+        rule.waitUntil(5_000) { kotlinx.coroutines.runBlocking { BatbloomApp.instance.repo.sessionsNow().size } == before }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Start").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** What's typed stays: Back goes one step back, and another tab doesn't throw the form away. */
+    @Test fun medicationFormKeepsWhatYouTyped() {
+        tab("Meds")
+        rule.onNodeWithContentDescription("Add a medication").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Next").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Enter the name").assertExists()
+        rule.onNodeWithText("Name").performTextInput("Zzz test"); rule.waitForIdle()
+        rule.onNodeWithText("Next").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Set a schedule").assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithText("Zzz test").assertExists()
+        tab("Home"); tab("Meds")
+        rule.onNodeWithText("Zzz test").assertExists()
+        // Tapping the tab again goes to its first page, which offers to go on.
+        tab("Meds")
+        rule.onNodeWithText("Continue adding Zzz test").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Cancel").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Discard").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Medications").assertIsDisplayed()
+        rule.onNodeWithText("Continue adding Zzz test").assertDoesNotExist()
+    }
+
+    /** A form with something missing says so and stays open, instead of closing without saving. */
+    @Test fun testResultFormExplainsAndUndoes() {
+        val p = BatbloomApp.instance.prefs
+        val before = p.mockTests.value
+        try {
+            tab("Exam")
+            rule.onNodeWithText("Mock tests").performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Add a result").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Save").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Enter your score").assertExists()
+            rule.onNodeWithText("Score").performTextInput("190"); rule.waitForIdle()
+            rule.onNodeWithText("Save").performClick(); rule.waitForIdle()
+            rule.waitUntil(5_000) { p.mockTests.value != before }
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Undo").performClick()
+            rule.waitUntil(5_000) { p.mockTests.value == before }
+        } finally { rule.runOnUiThread { p.setMockTests(before) } }
+    }
+
+    /** A dose due now: one tap logs it, Undo takes it back. */
+    @Test fun doseIsTakenInOneTapAndUndone() = kotlinx.coroutines.runBlocking {
+        val app = BatbloomApp.instance
+        val at = java.time.LocalTime.now().withSecond(0).withNano(0)
+        val id = com.malluwayne.batbloom.meds.Meds.save(app, com.malluwayne.batbloom.data.MedEntity(name = "Zzz pill", form = "Tablet", times = "$at*1", startDate = java.time.LocalDate.now().toString(), stock = 10.0))
+        try {
+            tab("Meds")
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("Take").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Take").performScrollTo().performClick()
+            rule.waitUntil(5_000) { kotlinx.coroutines.runBlocking { app.db.meds().get(id)!!.stock } == 9.0 }
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Undo").performClick()
+            rule.waitUntil(5_000) { kotlinx.coroutines.runBlocking { app.db.meds().get(id)!!.stock } == 10.0 }
+        } finally { com.malluwayne.batbloom.meds.Meds.delete(app, id) }
+    }
+
+    @Test fun addMedicationOpensAndCancels() {
         tab("Meds")
         rule.onNodeWithContentDescription("Add a medication").performClick(); rule.waitForIdle()
         rule.onNodeWithText("New medication").assertIsDisplayed()
@@ -198,11 +269,12 @@ class ScreensTest {
     /** The tab bar steps aside while a plant grows, Back still reaches the other tabs, and it returns afterwards. */
     @Test fun tabBarHidesDuringSession() {
         tab("Focus")
-        rule.onNodeWithText("Start").performScrollTo().performClick(); rule.waitForIdle()
-        rule.onNodeWithText("Give up").assertExists()
+        rule.onNodeWithText("Start").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Clock mode").assertExists()
         rule.onNodeWithText("Exam").assertDoesNotExist()
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        tab("Home") // the way out on the session screen
         rule.onAllNodesWithText("Exam").onFirst().assertIsDisplayed()
+        rule.onNodeWithText("Open session").assertExists()
         val engine = com.malluwayne.batbloom.focus.FocusEngine
         engine.giveUp(BatbloomApp.instance)
         rule.waitUntil(10_000) { !engine.isActive }

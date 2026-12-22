@@ -75,6 +75,7 @@ fun MedsScreen(modifier: Modifier) {
     var fromDraft by remember { mutableStateOf(false) }
     val draftCtx = LocalContext.current
     fun openEditor(m: MedEntity) {
+        Notice.current.value = null // it would cover the form's button
         val draft = MedDraft.load(draftCtx)?.takeIf { it.first.id == m.id }
         editing = draft?.first ?: m; editingStep = draft?.second ?: 0; fromDraft = draft != null
         editorOpen = true

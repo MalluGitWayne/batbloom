@@ -42,7 +42,8 @@ class Prefs(context: Context) {
     private val _homeOrder = MutableStateFlow(sp.getString("home_order", "")!!.split(',').filter { it.isNotBlank() })
     val homeOrder: StateFlow<List<String>> = _homeOrder
     fun setHomeOrder(ids: List<String>) { sp.edit { putString("home_order", ids.joinToString(",")) }; _homeOrder.value = ids }
-    private val _homeHidden = MutableStateFlow(sp.getStringSet("home_hidden", emptySet())!!.toSet())
+    // Achievements live in Garden; on Home they show only when switched on in Settings.
+    private val _homeHidden = MutableStateFlow(sp.getStringSet("home_hidden", setOf("awards"))!!.toSet())
     val homeHidden: StateFlow<Set<String>> = _homeHidden
     fun setHomeHidden(ids: Set<String>) { sp.edit { putStringSet("home_hidden", ids) }; _homeHidden.value = ids }
     private val _weekly = MutableStateFlow(sp.getBoolean("weekly_summary", true))

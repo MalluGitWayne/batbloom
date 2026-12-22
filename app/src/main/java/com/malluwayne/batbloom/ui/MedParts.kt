@@ -11,18 +11,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,17 +30,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.meds.MedSchedule
 import com.malluwayne.batbloom.meds.Meds
 import com.malluwayne.batbloom.quit.DoseAlarms
-import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 
 // Small pieces shared by the Meds screens: rows, chips, steppers and dialogs.
@@ -91,24 +90,20 @@ internal fun ReminderSettingsDialog(onClose: () -> Unit) {
 @Composable
 fun StepRow(label: String, value: Int, min: Int, max: Int, step: Int, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), fontSize = Type.small)
-        TextButton({ onChange((value - step).coerceAtLeast(min)) }) { Text("−", fontSize = Type.title) }
-        Text("$value", fontWeight = FontWeight.SemiBold)
-        TextButton({ onChange((value + step).coerceAtMost(max)) }) { Text("+", fontSize = Type.title) }
+        Text(label, Modifier.weight(1f))
+        Steps(label, "$value", value > min, value < max, { onChange((value - step).coerceAtLeast(min)) }) { onChange((value + step).coerceAtMost(max)) }
     }
 }
 
 @Composable
 internal fun Chip(label: String, primary: Boolean, onClick: () -> Unit) {
-    // Chosen chips take the tab's colour (cyan on Meds).
-    val teal = Accent
     Text(
         label,
         color = if (primary) MaterialTheme.colorScheme.onPrimary else Muted,
         fontWeight = FontWeight.SemiBold, fontSize = Type.small,
         modifier = Modifier
-            .background(if (primary) teal else Color.Transparent, RoundedCornerShape(50))
-            .border(1.dp, if (primary) teal else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+            .background(if (primary) Accent else Color.Transparent, RoundedCornerShape(50))
+            .border(1.dp, if (primary) Accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
     )
 }
@@ -144,17 +139,13 @@ internal fun LogAsNeededDialog(m: MedEntity, onDismiss: () -> Unit, onLog: (Doub
 
 @Composable
 fun QtyStepper(qty: Double, onChange: (Double) -> Unit, label: (Double) -> String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-        TextButton({ onChange((qty - 0.5).coerceAtLeast(0.5)) }) { Text("−", fontSize = Type.title) }
-        Text(label(qty), fontWeight = FontWeight.SemiBold, modifier = Modifier.width(110.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        TextButton({ onChange(qty + 0.5) }) { Text("+", fontSize = Type.title) }
-    }
+    Steps("amount", label(qty), canLess = qty > 0.5, onLess = { onChange((qty - 0.5).coerceAtLeast(0.5)) }) { onChange(qty + 0.5) }
 }
 
 /** One day in a week of doses: how many were due and how many were taken. */
 internal data class DayDoses(val date: LocalDate, val due: Int, val taken: Int)
 
-/** Seven dots, one per day: teal all taken, gold some, red none, faint when nothing was due or today is still open. */
+/** Seven dots, one per day: accent all taken, orange some, red none, faint when nothing was due or today is still open. */
 @Composable
 internal fun WeekDots(days: List<DayDoses>, today: LocalDate, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth()) {
@@ -167,7 +158,8 @@ internal fun WeekDots(days: List<DayDoses>, today: LocalDate, modifier: Modifier
                 d.date == today -> track
                 else -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            val said = "${d.date.dayOfWeek.name.lowercase()}: " + if (d.due == 0) "nothing due" else "${d.taken} of ${d.due} taken"
+            Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = said }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier.padding(vertical = 4.dp).size(22.dp).background(color, RoundedCornerShape(50))
                         .then(if (d.date == today) Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), RoundedCornerShape(50)) else Modifier),
@@ -186,7 +178,7 @@ internal fun WeekDots(days: List<DayDoses>, today: LocalDate, modifier: Modifier
 @Composable
 internal fun MonthDots(month: java.time.YearMonth, today: LocalDate, onDay: ((LocalDate) -> Unit)? = null, day: (LocalDate) -> DayDoses) {
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-    // Light theme's teal and gold are deeper, so their numbers turn white to stay readable.
+    // The light theme's colours are deeper, so their numbers turn white to stay readable.
     val light = LocalPalette.current.isLight
     val lead = month.atDay(1).dayOfWeek.value - 1
     val cells = List(lead) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
@@ -208,7 +200,7 @@ internal fun MonthDots(month: java.time.YearMonth, today: LocalDate, onDay: ((Lo
                             val s = day(d)
                             val (bg, fg) = when {
                                 s.due == 0 -> Color.Transparent to Muted
-                                s.taken >= s.due -> Accent to if (light) Color.White else Color(0xFF0B2A26)
+                                s.taken >= s.due -> Accent to if (light) Color.White else Color(0xFF12112E)
                                 s.taken > 0 -> Late to if (light) Color.White else Color(0xFF2E2200)
                                 d == today -> track to MaterialTheme.colorScheme.onSurface
                                 else -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f) to Color.White

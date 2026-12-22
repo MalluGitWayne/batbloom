@@ -60,7 +60,8 @@ class ScreensTest {
     }
 
     @Test fun homeShowsCards() {
-        rule.onNodeWithText("Achievements").assertExists()
+        rule.onNodeWithText("FMGE").assertExists()
+        rule.onNodeWithText("Garden").assertExists()
         rule.onNodeWithText("Start focus").assertIsDisplayed()
     }
 
@@ -78,6 +79,37 @@ class ScreensTest {
         rule.onNodeWithText("Garden").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Awards").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Score").assertIsDisplayed()
+    }
+
+    /** Subjects and mock tests have their own pages, and both ways back work. */
+    @Test fun examPagesOpenAndClose() {
+        tab("Exam")
+        rule.onNodeWithText("Subjects").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Pathology").assertExists()
+        rule.onNodeWithText("FMGE preparation").assertDoesNotExist()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithText("FMGE preparation").assertExists()
+        rule.onNodeWithText("Mock tests").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Add a result").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Add a test result").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("Exam").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("FMGE preparation").assertExists()
+    }
+
+    /** Milestones and savings open from the Quit tab. */
+    @Test fun quitPagesOpen() {
+        val p = BatbloomApp.instance.prefs
+        val before = p.quitDate.value
+        rule.runOnUiThread { p.setQuitDate(java.time.LocalDate.now().minusDays(20)) }
+        try {
+            tab("Quit")
+            rule.onNodeWithText("Health milestones").performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText("1 month").assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+            rule.onNodeWithText("Savings").performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Cigarettes not smoked").assertExists()
+        } finally { rule.runOnUiThread { p.setQuitDate(before) } }
     }
 
     @Test fun examQuestionCounterAdds() {

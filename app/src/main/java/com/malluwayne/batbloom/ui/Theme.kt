@@ -54,7 +54,7 @@ object Space {
     val xl = 32.dp
 }
 
-/** Corners: small things, buttons and groups, large cards and pictures. */
+/** Corners: small things, buttons, then cards, lists and pictures. */
 object Radius {
     val small = 8.dp
     val medium = 12.dp

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -346,9 +345,7 @@ private fun PlantDialog(onClose: () -> Unit) {
 private fun Stepper(label: String, value: Int, min: Int, max: Int, step: Int, unit: String, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        IconButton({ onChange((value - step).coerceAtLeast(min)) }, enabled = value > min) { Icon(Lucide.Minus, "Less, $label") }
-        Text("$value $unit".trim(), Modifier.widthIn(min = 56.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
-        IconButton({ onChange((value + step).coerceAtMost(max)) }, enabled = value < max) { Icon(Lucide.Plus, "More, $label") }
+        Steps(label, "$value $unit".trim(), value > min, value < max, { onChange((value - step).coerceAtLeast(min)) }) { onChange((value + step).coerceAtMost(max)) }
     }
 }
 

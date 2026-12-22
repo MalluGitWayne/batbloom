@@ -11,15 +11,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,11 +32,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.data.DoseLogEntity
 import com.malluwayne.batbloom.data.DoseStatus
@@ -49,13 +47,12 @@ import com.malluwayne.batbloom.meds.Meds
 import com.malluwayne.batbloom.quit.DoseAlarms
 import com.malluwayne.batbloom.quit.DoseSlot
 import com.malluwayne.batbloom.quit.Doses
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 
 // Today's doses grouped by time, and the confirm-before-log sheet.
@@ -77,28 +74,21 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
     val open = group.any { it.open }
     val late = open && now.isAfter(at.plusMinutes(60))
     val allTaken = group.all { it.status == DoseStatus.TAKEN }
-    val base = MaterialTheme.colorScheme.surfaceContainer
-    // Done times glow teal, late ones gold: the state reads before any text does.
-    val container = when {
-        allTaken -> Accent.copy(alpha = 0.10f).compositeOver(base)
-        else -> base
-    }
-    SectionCard(container = container) {
+    SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(timeFmt.format(at), fontWeight = FontWeight.Bold, fontSize = Type.body, color = if (late) Late else MaterialTheme.colorScheme.onSurface)
             Text(
                 "  " + partOfDay(at.toLocalTime()), color = Muted, fontSize = Type.small, modifier = Modifier.weight(1f),
             )
             when {
-                open -> Chip(if (group.size > 1) "Log all" else "Log", true, onLog)
-                allTaken -> Text("All taken", color = Accent, fontWeight = FontWeight.SemiBold, fontSize = Type.small, modifier = Modifier.clickable(onClick = onLog).padding(6.dp))
-                else -> Text("Edit", color = Muted, fontSize = Type.small, modifier = Modifier.clickable(onClick = onLog).padding(6.dp))
+                open -> TextButton(onLog) { Text(if (group.size > 1) "Log all" else "Log") }
+                else -> TextButton(onLog) { Text(if (allTaken) "All taken" else "Edit", color = Muted, fontWeight = FontWeight.Normal) }
             }
         }
         group.forEach { i ->
             val (art, title, sub) = describe(i)
             val status = i.status
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(onClick = onLog)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(onClick = onLog).heightIn(min = 48.dp)) {
                 Box(Modifier.alpha(when (status) { DoseStatus.TAKEN -> 0.55f; DoseStatus.SKIPPED -> 0.35f; else -> 1f })) { art() }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(
@@ -112,7 +102,7 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
                             DoseStatus.SKIPPED -> "Skipped"
                             else -> sub
                         },
-                        color = if (status == DoseStatus.TAKEN) Accent else Muted,
+                        color = Muted,
                         fontSize = Type.small,
                     )
                 }
@@ -122,7 +112,7 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
     }
 }
 
-/** Taken: a filled teal tick. Skipped: a grey cross. Still to take: an empty ring, gold when it's late. */
+/** Taken: a filled tick. Skipped: a grey cross. Still to take: an empty ring, orange when it's late. */
 @Composable
 private fun StatusDot(status: String?, late: Boolean) {
     val ring = if (late) Late else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
@@ -137,7 +127,7 @@ private fun StatusDot(status: String?, late: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         when (status) {
-            DoseStatus.TAKEN -> Icon(Lucide.Check, "Taken", tint = Color(0xFF0B2A26), modifier = Modifier.size(18.dp))
+            DoseStatus.TAKEN -> Icon(Lucide.Check, "Taken", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
             DoseStatus.SKIPPED -> Icon(Lucide.Close, "Skipped", tint = Muted, modifier = Modifier.size(16.dp))
         }
     }

@@ -170,7 +170,12 @@ object Starter {
 
 /** Which tab is showing. Widgets and notifications switch tabs through this. */
 object Nav {
-    val tab = MutableStateFlow(6) // Home
+    val tab = MutableStateFlow(lastTab())
+    private fun places() = BatbloomApp.instance.getSharedPreferences("nav", Context.MODE_PRIVATE)
+    /** The app opens on the tab you left it on (Home the first time, and instead of Settings). */
+    private fun lastTab(): Int = places().getInt("tab", 6)
+    fun rememberTab(t: Int) = places().edit { putInt("tab", if (t == 4) 6 else t) }
+
     /** How often each tab was sent back to its first page; its saved place (open page, filters, scroll) goes with it. */
     val resets = MutableStateFlow<Map<Int, Int>>(emptyMap())
 
@@ -237,6 +242,7 @@ private fun AppRoot() {
     // While a plant grows, the Focus tab shows only the session. Back still leads to Home and the other tabs.
     val session by FocusEngine.state.collectAsState()
     val quiet = tab == Tab.Focus.ordinal && session is FocusEngine.State.Running
+    androidx.compose.runtime.LaunchedEffect(tab) { Nav.rememberTab(tab) }
     val resets by Nav.resets.collectAsState()
     // Each tab keeps its place (open page, filters, scroll) while you visit another.
     val places = androidx.compose.runtime.saveable.rememberSaveableStateHolder()

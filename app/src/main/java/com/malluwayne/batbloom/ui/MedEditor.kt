@@ -68,9 +68,11 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-// Three steps: what it is, when you take it, then a review (where its look, supply and notes are optional extras).
+// Two steps: what it is, and when you take it. Its supply, notes and look are optional, on a page of their own.
 private const val MAX_NAME = 60
-private val steps = listOf("What", "Schedule", "Review")
+private const val WHAT = 0
+private const val SCHEDULE = 1
+private const val DETAILS = 2
 
 /**
  * Adding or editing a medication, one question per page like the Health app. [fromDraft]: [start] is what was typed
@@ -81,7 +83,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val isNew = start.id == 0L
-    var step by remember { mutableIntStateOf(startStep.coerceIn(0, steps.size - 1)) }
+    var step by remember { mutableIntStateOf(startStep.coerceIn(WHAT, DETAILS)) }
 
     var name by remember { mutableStateOf(start.name) }
     var form by remember { mutableStateOf(MedForm.of(start.form)) }
@@ -122,15 +124,31 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
     // The form as it opened (what was saved, written the way the form writes it): to know if anything changed.
     val opened = remember { build() }
 
+    val scheduleOk = when (freq) {
+        Frequency.AsNeeded -> true
+        // Steps may not share a day: only the first matching step counts, so the other's doses would quietly vanish.
+        Frequency.Taper -> phases.isNotEmpty() && phases.all { it.times.isNotEmpty() } && MedSchedule.phasesOverlap(phases) == null
+        else -> times.isNotEmpty() && (freq != Frequency.Weekdays || weekdays != 0)
+    }
+    // Set once a button was tapped with something missing: from then on it's said next to the field.
+    var checked by remember { mutableStateOf(false) }
+    /** Whether [upTo] and the steps before it are filled in; if not, shows the step where something is missing. */
+    fun complete(upTo: Int): Boolean {
+        val missing = if (name.isBlank()) WHAT else if (upTo >= SCHEDULE && !scheduleOk) SCHEDULE else return true
+        checked = true; step = missing
+        return false
+    }
+
     // Saved once, however fast it's tapped.
     var saved by remember { mutableStateOf(false) }
     fun store() {
-        if (saved) return
+        if (saved || !complete(DETAILS)) return
         saved = true
         com.malluwayne.batbloom.Nav.wantNotifications(ctx)
         val m = build()
         val setStock = stockEdited
         BatbloomApp.instance.appScope.launch { Meds.save(ctx, m, setStock) }
+        Notice.show("${m.name} " + if (isNew) "added" else "saved")
         onClose()
     }
 
@@ -151,30 +169,20 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
         dismissButton = { TextButton({ askDiscard = false }) { Text("Keep editing") } },
     )
 
-    val scheduleOk = when (freq) {
-        Frequency.AsNeeded -> true
-        // Steps may not share a day: only the first matching step counts, so the other's doses would quietly vanish.
-        Frequency.Taper -> phases.isNotEmpty() && phases.all { it.times.isNotEmpty() } && MedSchedule.phasesOverlap(phases) == null
-        else -> times.isNotEmpty() && (freq != Frequency.Weekdays || weekdays != 0)
-    }
-    val canNext = when (step) {
-        0 -> name.isNotBlank()
-        1 -> scheduleOk
-        else -> true
-    }
-
+    val nameMissing = checked && name.isBlank()
     Column(modifier.fillMaxSize().padding(Space.m), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = ContentWidth).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 if (step == 0) TextButton(back, contentPadding = PaddingValues(end = 12.dp)) { Text("Cancel") } else BackLink("Back", back)
             }
-            Text("Step ${step + 1} of ${steps.size}", color = Muted, fontSize = Type.small)
+            if (step < DETAILS) Text("Step ${step + 1} of 2", color = Muted, fontSize = Type.small)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (!isNew) TextButton({ store() }, enabled = name.isNotBlank() && scheduleOk) { Text("Save") }
+                if (!isNew) TextButton({ store() }) { Text("Save") }
             }
         }
         Column(
-            Modifier.weight(1f).widthIn(max = ContentWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = Space.s),
+            // Each step starts at its top.
+            Modifier.weight(1f).widthIn(max = ContentWidth).fillMaxWidth().verticalScroll(androidx.compose.runtime.key(step) { rememberScrollState() }).padding(vertical = Space.s),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             when (step) {
@@ -182,6 +190,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
                     Title(if (isNew) "New medication" else "Edit medication", "The name on the box, what kind it is, and its strength if you know it.")
                     OutlinedTextField(
                         name, { name = it.take(MAX_NAME) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+                        isError = nameMissing, supportingText = if (nameMissing) ({ Text("Enter the name") }) else null,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     duplicate?.let { DuplicateNote(it) }
@@ -198,7 +207,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
                         MedSchedule.units.forEach { u -> ChoiceChip(u, unit == u) { unit = u } }
                     }
                 }
-                1 -> ScheduleStep(
+                1 -> { ScheduleStep(
                     freq, { f ->
                         freq = f
                         // Picking "Changes over time" starts with two steps from the current times (here, not while drawing).
@@ -209,19 +218,24 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
                     }, weekdays, { weekdays = it }, interval, { interval = it }, times, phases,
                     startDate, { startDate = it }, endDate, { endDate = it }, form,
                 )
+                    Group {
+                        NavRow("Supply, notes and look", if (stock.isBlank() && notes.isBlank()) "Optional" else listOfNotNull(stock.ifBlank { null }?.let { "$it left" }, notes.trim().ifBlank { null }).joinToString(" \u00B7 ").take(60)) { if (complete(SCHEDULE)) step = DETAILS }
+                    }
+                }
                 else -> {
                     var look by remember { mutableStateOf(false) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Title("Review details", null) }
+                        Box(Modifier.weight(1f)) { Title("More details", "All optional.") }
                         if (!look) PillArt(form, shape, Color(c1), Color(c2), Color(bg), 72.dp)
                     }
-                    OutlinedTextField(name, { name = it.take(MAX_NAME) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Display name") })
+                    OutlinedTextField(name, { name = it.take(MAX_NAME) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+                        isError = nameMissing, supportingText = if (nameMissing) ({ Text("Enter the name") }) else null)
                     duplicate?.let { DuplicateNote(it) }
                     Group {
                         InfoRow("Type", form.label)
                         if ((strength.toDoubleOrNull() ?: 0.0) > 0) { RowLine(); InfoRow("Strength", "$strength $unit") }
                         RowLine()
-                        NavRow("Schedule", MedSchedule.summary(build())) { step = 1 }
+                        NavRow("Schedule", MedSchedule.summary(build())) { step = SCHEDULE }
                     }
                     OutlinedTextField(
                         stock, { stock = decimalInput(it).take(7); stockEdited = true }, Modifier.fillMaxWidth(), singleLine = true,
@@ -248,9 +262,8 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
             }
         }
         PrimaryButton(
-            if (step < steps.lastIndex) "Next" else if (isNew) "Add medication" else "Save",
-            Modifier.widthIn(max = ContentWidth).padding(top = Space.s), enabled = canNext,
-        ) { if (step < steps.lastIndex) step++ else store() }
+            if (step == WHAT) "Next" else if (isNew) "Add medication" else "Save", Modifier.widthIn(max = ContentWidth).padding(top = Space.s),
+        ) { if (step != WHAT) store() else if (complete(WHAT)) step = SCHEDULE }
     }
 }
 
@@ -343,6 +356,7 @@ private fun ScheduleStep(
                     }
                 }
             }
+            if (weekdays == 0) Note("Pick at least one day.", MaterialTheme.colorScheme.error)
         }
         Frequency.Interval -> Group {
             StepLine("Every", "$interval days", interval > 2, interval < 60, { setInterval((interval - 1).coerceAtLeast(2)) }) { setInterval((interval + 1).coerceAtMost(60)) }

@@ -2,34 +2,24 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,17 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.Nav
 import com.malluwayne.batbloom.data.Status
@@ -58,20 +40,17 @@ import com.malluwayne.batbloom.stats.ExamPlan
 import com.malluwayne.batbloom.stats.MockTest
 import com.malluwayne.batbloom.stats.Revision
 import com.malluwayne.batbloom.stats.Stats
-import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
- * The Exam tab: countdown, today's study goal, questions, the weekly plan, and every FMGE subject with
- * its time and next revision. "Study" sets up a Focus session for that subject.
+ * The Exam tab: the countdown with today's study and the next subject, questions, and the week. Subjects and mock tests
+ * have their own pages. "Study" sets up a Focus session for that subject.
  */
 @Composable
 fun ExamScreen(modifier: Modifier) {
@@ -97,7 +76,7 @@ fun ExamScreen(modifier: Modifier) {
         }
     }
     var settings by remember { mutableStateOf(false) }
-    var showAll by remember { mutableStateOf(false) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val mcqJson by prefs.mcq.collectAsState()
     val mcqGoal by prefs.mcqGoal.collectAsState()
     val testsJson by prefs.mockTests.collectAsState()
@@ -119,189 +98,106 @@ fun ExamScreen(modifier: Modifier) {
         prefs.setTag(Tags.FMGE); prefs.setSubject(subject); Nav.tab.value = 0
     }
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Exam", style = MaterialTheme.typography.headlineMedium)
-                Text("FMGE preparation", color = Muted, fontSize = 13.sp)
-            }
-            TextButton({ settings = true }) { Text("Edit") }
-        }
+    val tests = remember(testsJson) { ExamPlan.parseTests(testsJson) }
+    val covered = subjects.count { it.minutes > 0 }
+    val dayMonth = { d: LocalDate -> DateTimeFormatter.ofPattern(if (d.year == today.year) "d MMM" else "d MMM yyyy", locale).format(d) }
+    when (page) {
+        "subjects" -> SubjectsPage(modifier, subjects, studiedDays, exam, today, dayMonth, ::study) { page = "" }
+        "tests" -> TestsPage(modifier, tests, practice, dayMonth, ::study, { addTest = true }) { page = "" }
+        else -> Page(modifier, gap = Space.m) {
+            ScreenHeader("Exam", "FMGE preparation") { TextButton({ settings = true }) { Text("Edit") } }
 
-        // Countdown
-        Box(
-            Modifier.fillMaxWidth().background(
-                MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp),
-            ).clickable { settings = true }.padding(20.dp),
-        ) {
-            val e = exam
-            if (e == null) Column {
-                Text("When is your exam?", style = MaterialTheme.typography.titleLarge)
-                Text("Set the date to see a countdown and whether your pace will cover every subject in time.", color = Muted, fontSize = 13.sp)
-                Button({ settings = true }, Modifier.padding(top = 10.dp)) { Text("Set exam date") }
-            } else {
-                val days = ChronoUnit.DAYS.between(today, e)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+            // The countdown, today's study, and what to study next
+            SectionCard {
+                val e = exam
+                if (e == null) {
+                    Text("When is your exam?", style = MaterialTheme.typography.titleLarge)
+                    Text("Set the date to see a countdown and whether your pace will cover every subject in time.", color = Muted)
+                    CardLink({ settings = true }) { Text("Set exam date") }
+                } else {
+                    val days = ChronoUnit.DAYS.between(today, e)
+                    Column {
                         Text(
                             when { days > 0 -> "$days"; days == 0L -> "Today"; else -> "Done" },
-                            fontSize = 52.sp, fontWeight = FontWeight.Black,
+                            style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.SemiBold,
                         )
+                        Text(when { days > 1 -> "days to FMGE"; days == 1L -> "day to FMGE"; days == 0L -> "Exam day. Good luck!"; else -> "Exam was ${-days} days ago" })
                         Text(
-                            when { days > 1 -> "days to FMGE"; days == 1L -> "day to FMGE"; days == 0L -> "Exam day. Good luck!"; else -> "Exam was ${-days} days ago" },
-                            color = Muted,
-                        )
-                        Text(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy").format(e), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    if (days > 0) {
-                        val weeks = days / 7
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("$weeks", color = Lavender, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Text("weeks", color = Muted, fontSize = 12.sp)
-                            val untouched = subjects.count { it.minutes == 0 }
-                            if (untouched > 0) Text("$untouched subjects\nnot started", color = Gold, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.padding(top = 6.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Today: progress to the daily goal, the last 7 days, and what to study next
-        SectionCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Study", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (streak > 0) Text("$streak-day streak", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-            val dayFmt = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM", locale) }
-            BarChart(
-                values = week.map { it.second.toFloat() },
-                labels = week.map { (d, _) -> d.dayOfWeek.getDisplayName(TextStyle.NARROW, locale) },
-                names = week.map { (d, _) -> if (d == today) "today" else dayFmt.format(d) },
-                color = Lavender,
-                format = { Rules.formatMinutes(it.toInt()) },
-                reference = goal.toFloat().takeIf { goal > 0 },
-                referenceLabel = "daily goal ${Rules.formatMinutes(goal)}",
-                height = 110.dp,
-            )
-            val current by prefs.subject.collectAsState()
-            val next = ExamPlan.suggest(subjects).firstOrNull() ?: current
-            Button({ study(next) }, Modifier.fillMaxWidth()) { Text("Study now \u00B7 $next") }
-        }
-
-        // Questions (MCQs) done today
-        val mcq = remember(mcqJson) { ExamPlan.parseMcq(mcqJson) }
-        SectionCard {
-            val done = mcq[today] ?: 0
-            Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text("$done", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Text("of $mcqGoal questions today", color = Muted, fontSize = 13.sp, maxLines = 1)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("${ExamPlan.mcqWeek(mcq, today)}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Lavender)
-                    Text("this week \u00B7 ${ExamPlan.mcqStreak(mcq, today)}-day streak", color = Muted, fontSize = 12.sp)
-                }
-            }
-            val timed = remember(sessions, today) {
-                sessions.filter { it.tag == Tags.FMGE && it.subject == Tags.MCQ && it.status == Status.DONE && Stats.dayOf(it.startedAt, zone) == today }.sumOf { it.plannedMinutes }
-            }
-            if (timed > 0) Text("Plus ${Rules.formatMinutes(timed)} of timed MCQ practice today", color = Muted, fontSize = 12.sp)
-            Meter(done.toFloat() / mcqGoal.coerceAtLeast(1), Lavender)
-            ExamPlan.accuracy(practice, today)?.let { (right, asked) ->
-                val pct = right * 100 / asked
-                Text(
-                    "Accuracy $pct% this week \u00B7 $right of $asked right",
-                    color = if (pct >= ExamPlan.PASS_PERCENT) Teal else Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                listOf(10, 25, 50).forEach { k -> OutlinedButton({ haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick); addMcq(k) }, Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("+$k", maxLines = 1) } }
-                TextButton({ askMcq = true }) { Text("Log a set\u2026") }
-            }
-        }
-
-        // All subjects
-        SectionCard("Subjects") {
-            val covered = subjects.count { it.minutes > 0 }
-            Text("$covered of ${subjects.size} started", color = Muted, fontSize = 13.sp)
-            // Pace: when every subject will have been started, at the rate so far.
-            val first = remember(studiedDays) { studiedDays.values.flatten().minOrNull() }
-            ExamPlan.pace(subjects, first, today, exam)?.let { p ->
-                val df = DateTimeFormatter.ofPattern("d MMM")
-                Text(
-                    when {
-                        p.started == p.total -> "Every subject started. Keep revising."
-                        p.onTrack -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}" + (exam?.let { " · before your exam" } ?: "")
-                        // The exam is today or has passed: there's no "new a week" that could still make it.
-                        exam?.isBefore(today) == true -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}. Your exam date has passed: set the next one to plan again."
-                        exam == today -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}. Your exam is today: good luck!"
-                        else -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}, after your exam. Start about ${p.neededPerWeek} new a week to finish in time."
-                    },
-                    color = if (p.onTrack) Teal else Gold, fontSize = 13.sp,
-                )
-            }
-            Meter(covered.toFloat() / subjects.size, Lavender)
-            val max = subjects.maxOf { it.minutes }.coerceAtLeast(1)
-            val list = subjects.sortedWith(compareByDescending<Revision.SubjectStatus> { it.minutes > 0 }.thenByDescending { it.minutes })
-            (if (showAll) list else list.take(8)).forEach { s ->
-                Column(Modifier.fillMaxWidth().clickable { study(s.subject) }.padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.subject, Modifier.weight(1f), fontSize = 14.sp)
-                        Text(
-                            if (s.minutes > 0) Rules.formatMinutes(s.minutes) + " \u00B7 " + ago(s.lastStudied!!, today) else "\u2014",
-                            fontSize = 12.sp, color = Muted,
+                            DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy").format(e) + if (days >= 14) " \u00B7 ${days / 7} weeks" else "",
+                            color = Muted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    if (s.minutes > 0) Meter(s.minutes.toFloat() / max, Lavender, height = 4.dp)
                 }
-            }
-            if (list.size > 8) CardLink({ showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all ${list.size} subjects") }
-        }
-
-        // Mock tests
-        val tests = remember(testsJson) { ExamPlan.parseTests(testsJson) }
-        SectionCard("Mock tests") {
-            if (tests.isEmpty()) Text("Add your grand test and mock scores to see your trend against the pass mark (150 of 300).", color = Muted, fontSize = 13.sp)
-            else {
-                val last = tests.last()
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${last.percent}%", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = if (last.percent >= ExamPlan.PASS_PERCENT) Teal else Gold)
-                        Text("latest \u00B7 ${last.score}/${last.total}" + last.name.let { if (it.isBlank()) "" else " \u00B7 $it" }, color = Muted, fontSize = 13.sp)
-                    }
-                    if (tests.size > 1) {
-                        val diff = last.percent - tests[tests.size - 2].percent
-                        Text((if (diff >= 0) "+" else "") + "$diff%", color = if (diff >= 0) Teal else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                    }
-                }
-                val shown = tests.takeLast(10)
-                LineChart(shown.map { it.percent }, shown.map { DateTimeFormatter.ofPattern("d MMM").format(it.date) }, ExamPlan.PASS_PERCENT, Lavender)
-                val weak = remember(tests, practice) { ExamPlan.weakSubjects(tests + practice) }
-                if (weak.isNotEmpty()) {
-                    Text("Weakest subjects", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    weak.forEach { w ->
-                        Row(Modifier.fillMaxWidth().clickable { study(w.subject) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(w.subject, Modifier.weight(1f), fontSize = 13.sp)
-                            Text("${w.percent}% · ${w.correct}/${w.asked}", color = if (w.percent >= ExamPlan.PASS_PERCENT) Muted else Gold, fontSize = 13.sp)
-                            Text("  Study", color = Lavender, fontSize = 13.sp)
-                        }
-                    }
-                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                }
-                tests.takeLast(5).reversed().forEach { tst ->
+                Column(Modifier.padding(vertical = Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     Row {
-                        Text(DateTimeFormatter.ofPattern("d MMM").format(tst.date) + tst.name.let { if (it.isBlank()) "" else " \u00B7 $it" }, Modifier.weight(1f), fontSize = 13.sp)
-                        Text("${tst.score}/${tst.total} \u00B7 ${tst.percent}%", fontSize = 13.sp, color = Muted)
+                        Text("Studied today", Modifier.weight(1f))
+                        Text(Rules.formatMinutes(summary.fmgeTodayMinutes) + if (goal > 0) " of ${Rules.formatMinutes(goal)}" else "", color = Muted)
+                    }
+                    if (goal > 0) Meter(summary.fmgeTodayMinutes.toFloat() / goal, Accent)
+                }
+                val current by prefs.subject.collectAsState()
+                val next = ExamPlan.suggest(subjects).firstOrNull() ?: current
+                PrimaryButton("Study now \u00B7 $next") { study(next) }
+            }
+
+            // Questions (MCQs) done today
+            val mcq = remember(mcqJson) { ExamPlan.parseMcq(mcqJson) }
+            SectionCard {
+                val done = mcq[today] ?: 0
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Questions", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text("$done of $mcqGoal", color = Muted)
+                }
+                Meter(done.toFloat() / mcqGoal.coerceAtLeast(1), Accent)
+                val timed = remember(sessions, today) {
+                    sessions.filter { it.tag == Tags.FMGE && it.subject == Tags.MCQ && it.status == Status.DONE && Stats.dayOf(it.startedAt, zone) == today }.sumOf { it.plannedMinutes }
+                }
+                val days = ExamPlan.mcqStreak(mcq, today)
+                Text(
+                    listOfNotNull(
+                        "${ExamPlan.mcqWeek(mcq, today)} this week" + if (days > 0) " \u00B7 $days-day streak" else "",
+                        ExamPlan.accuracy(practice, today)?.let { (right, asked) -> "${right * 100 / asked}% right this week, $right of $asked" },
+                        if (timed > 0) "Plus ${Rules.formatMinutes(timed)} of timed practice today" else null,
+                    ).joinToString("\n"),
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                    listOf(10, 25, 50).forEach { k ->
+                        androidx.compose.material3.FilledTonalButton(
+                            { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick); addMcq(k) },
+                            Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(Radius.medium),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+                        ) { Text("+$k", maxLines = 1) }
                     }
                 }
+                CardLink({ askMcq = true }) { Text("Log a set") }
             }
-            CardLink({ addTest = true }) { Text("+ Add a result") }
+
+            SectionCard {
+                Row {
+                    Text("This week", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (streak > 0) Text("$streak-day streak", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+                val dayFmt = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM", locale) }
+                BarChart(
+                    values = week.map { it.second.toFloat() },
+                    labels = week.map { (d, _) -> d.dayOfWeek.getDisplayName(TextStyle.NARROW, locale) },
+                    names = week.map { (d, _) -> if (d == today) "today" else dayFmt.format(d) },
+                    color = Accent,
+                    format = { Rules.formatMinutes(it.toInt()) },
+                    reference = goal.toFloat().takeIf { goal > 0 },
+                    referenceLabel = "Daily goal ${Rules.formatMinutes(goal)}",
+                    height = 110.dp,
+                )
+            }
+
+            Group {
+                NavRow("Subjects", "$covered of ${subjects.size} started") { page = "subjects" }
+                RowLine()
+                NavRow("Mock tests", tests.lastOrNull()?.let { "Latest ${it.score} of ${it.total}" } ?: "Add your scores to see the trend", tests.lastOrNull()?.let { "${it.percent}%" }) { page = "tests" }
+            }
         }
-        Spacer(Modifier.height(8.dp))
     }
 
     if (settings) ExamSettingsDialog { settings = false }
@@ -320,7 +216,7 @@ fun ExamScreen(modifier: Modifier) {
                     if (!v.startsWith("-")) {
                         NumberBox("How many right? (optional)", right, whole = true) { right = it }
                         Box {
-                            TextButton({ pick = true }) { Text("Subject: " + (subject ?: "mixed") + "  \u25BE") }
+                            TextButton({ pick = true }) { Text("Subject: " + (subject ?: "mixed")); androidx.compose.material3.Icon(Lucide.Down, null) }
                             androidx.compose.material3.DropdownMenu(pick, { pick = false }) {
                                 androidx.compose.material3.DropdownMenuItem({ Text("Mixed") }, { subject = null; pick = false })
                                 Tags.fmgeSubjects.filter { it != Tags.MCQ }.forEach { s ->
@@ -328,7 +224,7 @@ fun ExamScreen(modifier: Modifier) {
                                 }
                             }
                         }
-                        Text("With the number right, Batbloom tracks your accuracy and finds weak subjects.", color = Muted, fontSize = 12.sp)
+                        Text("With the number right, Batbloom tracks your accuracy and finds weak subjects.", color = Muted, fontSize = Type.caption)
                     }
                 }
             },
@@ -363,10 +259,10 @@ fun ExamScreen(modifier: Modifier) {
                     NumberBox("Out of", total, whole = true) { total = it }
                     TextButton({ breakdown = !breakdown }) { Text(if (breakdown) "Hide subject scores" else "Add subject scores (optional)") }
                     if (breakdown) {
-                        Text("Correct / questions for any subjects you know. This finds your weakest subjects.", color = Muted, fontSize = 12.sp)
+                        Text("Correct / questions for any subjects you know. This finds your weakest subjects.", color = Muted, fontSize = Type.caption)
                         subjects.forEach { st ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(st.subject, Modifier.weight(1f), fontSize = 13.sp)
+                                Text(st.subject, Modifier.weight(1f), fontSize = Type.small)
                                 SmallNumber(correct[st.subject].orEmpty()) { correct[st.subject] = it }
                                 Text("/", color = Muted)
                                 SmallNumber(asked[st.subject].orEmpty()) { asked[st.subject] = it }
@@ -394,8 +290,90 @@ fun ExamScreen(modifier: Modifier) {
     }
 }
 
+/** Every subject with its time, and when all of them will have been started. Tap one to study it. */
+@Composable
+private fun SubjectsPage(
+    modifier: Modifier, subjects: List<Revision.SubjectStatus>, studiedDays: Map<String, Set<LocalDate>>, exam: LocalDate?, today: LocalDate,
+    dayMonth: (LocalDate) -> String, study: (String) -> Unit, onBack: () -> Unit,
+) = SubPage("Subjects", "Exam", modifier, onBack = onBack) {
+    val covered = subjects.count { it.minutes > 0 }
+    SectionCard {
+        Text("$covered of ${subjects.size} started", style = MaterialTheme.typography.titleMedium)
+        Meter(covered.toFloat() / subjects.size, Accent)
+        // Pace: when every subject will have been started, at the rate so far.
+        val first = remember(studiedDays) { studiedDays.values.flatten().minOrNull() }
+        ExamPlan.pace(subjects, first, today, exam)?.let { p ->
+            val by = "At this pace, all ${p.total} started by ${p.finishOn?.let(dayMonth).orEmpty()}"
+            Text(
+                when {
+                    p.started == p.total -> "Every subject started. Keep revising."
+                    p.onTrack -> by + if (exam != null) ", before your exam." else "."
+                    // The exam is today or has passed: there's no "new a week" that could still make it.
+                    exam?.isBefore(today) == true -> "$by. Your exam date has passed: set the next one to plan again."
+                    exam == today -> "$by. Your exam is today: good luck!"
+                    else -> "$by, after your exam. Start about ${p.neededPerWeek} new a week to finish in time."
+                },
+                color = if (p.onTrack || p.started == p.total) Muted else Late, style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    Group {
+        subjects.sortedWith(compareByDescending<Revision.SubjectStatus> { it.minutes > 0 }.thenByDescending { it.minutes }).forEachIndexed { i, s ->
+            if (i > 0) RowLine()
+            NavRow(s.subject, if (s.minutes > 0) "Studied " + ago(s.lastStudied!!, today) else "Not started", if (s.minutes > 0) Rules.formatMinutes(s.minutes) else null) { study(s.subject) }
+        }
+    }
+}
+
+/** Mock test scores: the latest, the trend, the weakest subjects and the results. */
+@Composable
+private fun TestsPage(
+    modifier: Modifier, tests: List<MockTest>, practice: List<MockTest>, dayMonth: (LocalDate) -> String,
+    study: (String) -> Unit, onAdd: () -> Unit, onBack: () -> Unit,
+) = SubPage("Mock tests", "Exam", modifier, onBack = onBack) {
+    if (tests.isEmpty()) Text("Add your grand test and mock scores to see your trend against the pass mark (150 of 300).", Modifier.fillMaxWidth(), color = Muted)
+    else {
+        val last = tests.last()
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${last.percent}%", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                if (tests.size > 1) {
+                    val diff = last.percent - tests[tests.size - 2].percent
+                    Text((if (diff >= 0) "+" else "\u2212") + "${kotlin.math.abs(diff)}% since the last one", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text(
+                (if (last.percent >= ExamPlan.PASS_PERCENT) "Above" else "Below") + " the pass mark of ${ExamPlan.PASS_PERCENT}%", color = Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val shown = tests.takeLast(10)
+            LineChart(shown.map { it.percent }, shown.map { dayMonth(it.date) }, ExamPlan.PASS_PERCENT, Accent)
+        }
+    }
+    PrimaryButton("Add a result", onClick = onAdd)
+    val weak = remember(tests, practice) { ExamPlan.weakSubjects(tests + practice) }
+    if (tests.isNotEmpty() && weak.isNotEmpty()) {
+        SectionTitle("Weakest subjects")
+        Group {
+            weak.forEachIndexed { i, w ->
+                if (i > 0) RowLine()
+                NavRow(w.subject, "${w.correct} of ${w.asked} right", "${w.percent}%") { study(w.subject) }
+            }
+        }
+    }
+    if (tests.isNotEmpty()) {
+        SectionTitle("Results")
+        Group {
+            tests.takeLast(5).reversed().forEachIndexed { i, t ->
+                if (i > 0) RowLine()
+                InfoRow(dayMonth(t.date) + if (t.name.isBlank()) "" else ", ${t.name}", "${t.score}/${t.total} \u00B7 ${t.percent}%")
+            }
+        }
+    }
+}
+
 private fun ago(d: LocalDate, today: LocalDate): String = when (val n = ChronoUnit.DAYS.between(d, today)) {
-    0L -> "today"; 1L -> "yesterday"; else -> "${n}d ago"
+    0L -> "today"; 1L -> "yesterday"; else -> "$n days ago"
 }
 
 @Composable
@@ -424,7 +402,7 @@ private fun ExamSettingsDialog(onClose: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Exam date", Modifier.weight(1f))
                     TextButton({ pick = true }) { Text(exam?.let { fmt.format(it) } ?: "Set") }
-                    if (exam != null) TextButton({ prefs.setExamDate(null) }) { Text("✕", color = Muted) }
+                    if (exam != null) androidx.compose.material3.IconButton({ prefs.setExamDate(null) }) { androidx.compose.material3.Icon(Lucide.Close, "Clear the exam date", tint = Muted) }
                 }
                 Text("Daily goal: ${Rules.formatMinutes(goal)}")
                 val slider = androidx.compose.material3.rememberSliderState(goal.toFloat(), 22, 30f..720f)
@@ -439,17 +417,5 @@ private fun ExamSettingsDialog(onClose: () -> Unit) {
             }
         },
     )
-    if (pick) {
-        val st = rememberDatePickerState((exam ?: LocalDate.now().plusMonths(3)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pick = false },
-            confirmButton = {
-                TextButton({
-                    st.selectedDateMillis?.let { prefs.setExamDate(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                    pick = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pick = false }) { Text("Cancel") } },
-        ) { DatePicker(st) }
-    }
+    if (pick) DateDialog(exam ?: LocalDate.now().plusMonths(3), { pick = false }) { prefs.setExamDate(it) }
 }

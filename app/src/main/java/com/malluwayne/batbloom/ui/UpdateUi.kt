@@ -1,20 +1,8 @@
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.core.net.toUri
-
 import android.content.Intent
-import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,9 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import com.malluwayne.batbloom.update.GITHUB_URL
 import com.malluwayne.batbloom.update.Release
 import com.malluwayne.batbloom.update.SelfUpdate
@@ -49,16 +35,11 @@ fun InstallConfirmLauncher() {
 @Composable
 fun UpdateBanner(onOpen: () -> Unit) {
     val v = Updates.known ?: return
-    SectionCard(container = MaterialTheme.colorScheme.secondaryContainer) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("Batbloom $v is ready", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            TextButton(onOpen) { Text("Update") }
-        }
-    }
+    Group { NavRow("Update available", "Batbloom $v", onClick = onOpen) }
 }
 
 @Composable
-fun UpdateSection() {
+fun UpdatesPage(modifier: Modifier, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val current = remember { Updates.appVersion(ctx) }
@@ -83,39 +64,27 @@ fun UpdateSection() {
     }
     LaunchedEffect(Updates.known) { if (Updates.known != null && release == null) check() }
 
-    val newer = release?.let { Updates.isNewer(it.version, current) } == true
-    SectionCard(
-        "Updates", icon = Icons.Filled.Refresh, iconColor = TabAccent.Meds.color(),
-        subtitle = if (newer) "Batbloom ${release?.version} is available" else "Version $current",
-        subtitleColor = if (newer) Teal else null,
-    ) {
-        LabeledRow("This version", current)
+    SubPage("Updates", "Settings", modifier, "Version $current", onBack = onBack) {
         val r = release
         when {
-            state is SelfUpdate.State.Downloading -> {
-                Text("Downloading…", fontSize = 13.sp)
-                val p = if (state.total > 0) state.done.toFloat() / state.total else 0f
-                Meter(p, Lavender)
-                TextButton({ SelfUpdate.cancel() }) { Text("Cancel") }
+            state is SelfUpdate.State.Downloading -> SectionCard("Downloading") {
+                Meter(if (state.total > 0) state.done.toFloat() / state.total else 0f, Accent)
+                CardLink({ SelfUpdate.cancel() }) { Text("Cancel") }
             }
-            state is SelfUpdate.State.Installing -> Text("Installing… Android may ask you to confirm.", fontSize = 13.sp)
+            state is SelfUpdate.State.Installing -> SectionCard("Installing") { Note("Android may ask you to confirm.") }
             r != null && Updates.isNewer(r.version, current) -> {
-                Text("Batbloom ${r.version} is available.", fontWeight = FontWeight.SemiBold, color = Teal)
-                if (r.notes.isNotBlank()) Text(r.notes.take(600), fontSize = 13.sp, color = Muted)
-                if (!SelfUpdate.canInstall(ctx)) {
-                    OutlinedButton({ SelfUpdate.openInstallPermission(ctx) }) { Text("Allow installing updates") }
-                } else if (r.apkUrl != null && SelfUpdate.trusted(r.apkUrl)) {
-                    Button({ SelfUpdate.start(ctx, r.apkUrl, r.version) }) { Text("Update to ${r.version}") }
-                } else {
-                    OutlinedButton({ runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, r.pageUrl.toUri())) } }) { Text("Open on GitHub") }
-                }
+                SectionCard("Batbloom ${r.version} is available") { if (r.notes.isNotBlank()) Note(r.notes.take(600)) }
+                if (!SelfUpdate.canInstall(ctx)) PrimaryButton("Allow installing updates") { SelfUpdate.openInstallPermission(ctx) }
+                else if (r.apkUrl != null && SelfUpdate.trusted(r.apkUrl)) PrimaryButton("Update to ${r.version}") { SelfUpdate.start(ctx, r.apkUrl, r.version) }
+                else PrimaryButton("Open on GitHub") { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, r.pageUrl.toUri())) } }
             }
-            else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ check() }, enabled = !checking) { Text(if (checking) "Checking…" else "Check for updates") }
-                TextButton({ runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, ("$GITHUB_URL/releases").toUri())) } }) { Text("Releases") }
+            else -> Group {
+                ActionRow(if (checking) "Checking…" else "Check for updates", !checking) { check() }
+                RowLine()
+                NavRow("Earlier versions", "On GitHub") { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, ("$GITHUB_URL/releases").toUri())) } }
             }
         }
-        (state as? SelfUpdate.State.Failed)?.let { Text(it.message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-        message?.let { Text(it, color = Muted, fontSize = 13.sp) }
+        (state as? SelfUpdate.State.Failed)?.let { Note(it.message, MaterialTheme.colorScheme.error) }
+        message?.let { Note(it) }
     }
 }

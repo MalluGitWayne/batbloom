@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onLast
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -60,7 +63,8 @@ class ScreensTest {
     }
 
     @Test fun homeShowsCards() {
-        rule.onNodeWithText("Achievements").assertExists()
+        rule.onNodeWithText("FMGE").assertExists()
+        rule.onNodeWithText("Garden").assertExists()
         rule.onNodeWithText("Start focus").assertIsDisplayed()
     }
 
@@ -78,6 +82,67 @@ class ScreensTest {
         rule.onNodeWithText("Garden").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Awards").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Score").assertIsDisplayed()
+    }
+
+    /** Every line of Settings opens its page, and Back returns to the list and then to Home. */
+    @Test fun settingsPagesOpenAndClose() {
+        tab("Home"); rule.onNodeWithContentDescription("Settings").performClick(); rule.waitForIdle()
+        for ((line, inside) in listOf(
+            "Appearance" to "OLED black", "Focus" to "Allowed apps", "Tabs" to "Smoke-free timer, savings and milestones", "Home" to "Achievements",
+            "Permissions" to "Usage access", "Backup" to "Weekly backup", "Updates" to "Check for updates",
+        )) {
+            // "Home" and "Focus" are also tabs (and the way back): the line is the one with an arrow, inside the list.
+            rule.onAllNodes(hasText(line) and hasClickAction() and hasAnyAncestor(hasScrollAction())).onLast()
+                .performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(inside).assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+            rule.onNodeWithText("Appearance").assertExists()
+        }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithText("Start focus").assertIsDisplayed()
+    }
+
+    /** Reminders and the course moved from dialogs and folded cards to their own pages. */
+    @Test fun medsMenuPagesOpen() {
+        tab("Meds")
+        for ((item, inside) in listOf("History" to "Share", "Reminders" to "Evening round-up", "Varenicline course" to "Track this course")) {
+            rule.onNodeWithContentDescription("More").performClick(); rule.waitForIdle()
+            rule.onNodeWithText(item).performClick(); rule.waitForIdle()
+            rule.onNodeWithText(inside).assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+            rule.onNodeWithContentDescription("Add a medication").assertExists()
+        }
+    }
+
+    /** Subjects and mock tests have their own pages, and both ways back work. */
+    @Test fun examPagesOpenAndClose() {
+        tab("Exam")
+        rule.onNodeWithText("Subjects").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Pathology").assertExists()
+        rule.onNodeWithText("FMGE preparation").assertDoesNotExist()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithText("FMGE preparation").assertExists()
+        rule.onNodeWithText("Mock tests").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Add a result").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Add a test result").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("Exam").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("FMGE preparation").assertExists()
+    }
+
+    /** Milestones and savings open from the Quit tab. */
+    @Test fun quitPagesOpen() {
+        val p = BatbloomApp.instance.prefs
+        val before = p.quitDate.value
+        rule.runOnUiThread { p.setQuitDate(java.time.LocalDate.now().minusDays(20)) }
+        try {
+            tab("Quit")
+            rule.onNodeWithText("Health milestones").performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText("1 month").assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+            rule.onNodeWithText("Savings").performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Cigarettes not smoked").assertExists()
+        } finally { rule.runOnUiThread { p.setQuitDate(before) } }
     }
 
     @Test fun examQuestionCounterAdds() {
@@ -119,6 +184,29 @@ class ScreensTest {
     @Test fun focusSliderShows() {
         tab("Focus")
         rule.onNodeWithText("${BatbloomApp.instance.prefs.minutes.value} min").assertIsDisplayed()
+    }
+
+    /** Garden and adding a forgotten session moved into the Focus menu. */
+    @Test fun focusMenuOpensGardenAndAddSession() {
+        tab("Focus")
+        rule.onNodeWithContentDescription("More").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Add a session").assertIsDisplayed()
+        rule.onNodeWithText("Garden").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Awards").assertIsDisplayed()
+    }
+
+    /** The tab bar steps aside while a plant grows, Back still reaches the other tabs, and it returns afterwards. */
+    @Test fun tabBarHidesDuringSession() {
+        tab("Focus")
+        rule.onNodeWithText("Start").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Give up").assertExists()
+        rule.onNodeWithText("Exam").assertDoesNotExist()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onAllNodesWithText("Exam").onFirst().assertIsDisplayed()
+        val engine = com.malluwayne.batbloom.focus.FocusEngine
+        engine.giveUp(BatbloomApp.instance)
+        rule.waitUntil(10_000) { !engine.isActive }
+        rule.runOnUiThread { engine.dismiss() }
     }
 
     @Test fun cravingBreathingOpensAndCloses() {

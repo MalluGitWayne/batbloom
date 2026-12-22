@@ -357,7 +357,7 @@ object MedAlarms {
         val zone = ZoneId.systemDefault()
         fun courseDose(s: com.malluwayne.batbloom.quit.DoseSlot): WidgetDose {
             val mg = com.malluwayne.batbloom.quit.Doses.formatMg(s.mg)
-            return WidgetDose("✓  Took ${s.label.lowercase()} $mg", DoseAlarms.takenIntent(context, s.key), "Varenicline $mg", a.prefs.schedule.value.timeOf(s, zone).toLocalDateTime())
+            return WidgetDose("Took ${s.label.lowercase()} $mg", DoseAlarms.takenIntent(context, s.key), "Varenicline $mg", a.prefs.schedule.value.timeOf(s, zone).toLocalDateTime())
         }
         if (!a.prefs.medsTab.value) return DoseAlarms.dueNow(context)?.let { courseDose(it) }
         val now = LocalDateTime.now()
@@ -370,7 +370,7 @@ object MedAlarms {
                 val open = Meds.openAt(context, medTime)
                 // The name matters more than the time on a small widget.
                 val name = open.first().med.name + if (open.size > 1) " +${open.size - 1}" else ""
-                WidgetDose("✓  Took $name", pi(context, ACTION_TAKEN, medTime.toString(), 600 + (medTime.toString().hashCode() and 0xFF)), name, medTime)
+                WidgetDose("Took $name", pi(context, ACTION_TAKEN, medTime.toString(), 600 + (medTime.toString().hashCode() and 0xFF)), name, medTime)
             }
             course != null -> courseDose(course.second)
             else -> null

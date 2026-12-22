@@ -86,7 +86,7 @@ class ReviewFixesTest {
 
     @Test fun widgetOnlySaysAllTakenWhenTheyWere() {
         fun t(taken: Int, due: Int, vararg missed: String) = com.malluwayne.batbloom.widget.MedsWidget.restText(taken, due, missed.toList())
-        assertEquals("All taken ✓", t(2, 2))
+        assertEquals("All taken", t(2, 2))
         assertEquals("All logged", t(1, 2)) // one skipped
         assertEquals("Not logged: Varenicline", t(1, 2, "Varenicline")) // too late to take, never logged
         assertEquals("Nothing due today", t(0, 0))

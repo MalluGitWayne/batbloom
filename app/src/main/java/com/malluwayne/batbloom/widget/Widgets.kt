@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -35,12 +34,12 @@ import com.malluwayne.batbloom.plants.PlantCatalog
 import com.malluwayne.batbloom.plants.drawPlant
 import com.malluwayne.batbloom.plants.drawSky
 import com.malluwayne.batbloom.stats.Stats
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Home-screen widget: the night sky with a plant drawn at the widget's own size. During a session the plant grows
@@ -116,14 +115,11 @@ class BloomWidget : AppWidgetProvider() {
                         // A low hill for the garden to stand on.
                         val hillTop = b - (b - t) * 0.12f
                         drawOval(
-                            Brush.verticalGradient(
-                                when (look.kind) {
-                                    WidgetLook.Kind.Light -> listOf(Color(0xFFCFC5EC), Color(0xFFBDB0E3))
-                                    WidgetLook.Kind.Oled -> listOf(Color(0xFF16121F), Color(0xFF0A0810))
-                                    else -> listOf(Color(0xFF2E2552), Color(0xFF17122E))
-                                },
-                                hillTop, size.height,
-                            ),
+                            when (look.kind) {
+                                WidgetLook.Kind.Light -> Color(0xFFCFC5EC)
+                                WidgetLook.Kind.Oled -> Color(0xFF16121F)
+                                else -> Color(0xFF2A2650)
+                            },
                             Offset(-size.width * 0.15f, hillTop), Size(size.width * 1.3f, (size.height - hillTop) * 2f),
                         )
                         // Recent plants in a row to the left of today's, newest nearest, sized to stay below the text.
@@ -134,11 +130,11 @@ class BloomWidget : AppWidgetProvider() {
                             else r - (r - l) * 0.12f + (k - 1) * mini * 0.86f
                             if (x < 4f * scale || x + mini > size.width - 4f * scale) return@forEachIndexed
                             inset(x, b - mini, size.width - x - mini, size.height - b) {
-                                drawPlant(PlantCatalog.byId(id), 1f, wilted, 0f, 0.8f)
+                                drawPlant(PlantCatalog.byId(id), 1f, wilted, 0f)
                             }
                         }
                         inset(l, t, size.width - r, size.height - b) {
-                            drawPlant(PlantCatalog.byId(plantId), growth, withered, 0f, 1f)
+                            drawPlant(PlantCatalog.byId(plantId), growth, withered, 0f)
                         }
                     }
                 }
@@ -193,7 +189,7 @@ class BloomWidget : AppWidgetProvider() {
                 }
                 // Doses at a glance: how many of today's are taken, a tick once they all are.
                 doseCount?.takeIf { it.second > 0 }?.let { (taken, due) ->
-                    add(if (taken >= due) "Meds ✓ all $due taken today" else "Meds $taken of $due taken today")
+                    add(if (taken >= due) "Meds all $due taken today" else "Meds $taken of $due taken today")
                 }
                 val examOn = prefs.examTab.value
 
@@ -222,23 +218,27 @@ class BloomWidget : AppWidgetProvider() {
                     v.setViewVisibility(R.id.w_timer, View.GONE)
                     v.setViewVisibility(R.id.w_main, View.VISIBLE)
                     v.setChronometer(R.id.w_timer, SystemClock.elapsedRealtime(), null, false)
-                    v.setTextViewText(R.id.w_title, "Batbloom · today's bloom")
-                    v.setTextViewText(R.id.w_main, "${Rules.formatMinutes(s.todayMinutes)} focused")
+                    v.setTextViewText(R.id.w_title, "Focused today")
+                    v.setTextViewText(R.id.w_main, Rules.formatMinutes(s.todayMinutes))
                 }
                 // Today's plant stands on the right, as tall as the space above the buttons allows; the text
                 // keeps the left. Taller widgets also get the little garden of recent plants along the hill.
                 val tall = hDp >= 170
                 v.setTextViewText(R.id.w_sub, lines.joinToString(if (tall) "\n" else "  ·  "))
-                val bottom = hDp - 54f - (if (doseDue != null) 44f else 0f)
+                // Low widgets: a due dose takes the place of the focus button, and the small lines only show when they fit.
+                val both = doseDue != null && hDp >= 192
+                v.setViewVisibility(R.id.w_focus, if (doseDue == null || both) View.VISIBLE else View.GONE)
+                v.setViewVisibility(R.id.w_sub, if (hDp >= (if (both) 208 else 156)) View.VISIBLE else View.GONE)
+                val bottom = hDp - 60f - (if (both) 52f else 0f)
                 // Expanded (tall): today's plant stands big in the middle under the text, the garden around it.
                 // Otherwise it stands on the right beside the text.
                 val expanded = hDp >= 250
-                val textTop = 14f + 18f + 40f + lines.size * 17f + 10f
+                val textTop = 14f + 19f + 45f + lines.size * 17f + 10f
                 val side = if (expanded) (bottom - textTop).coerceIn(56f, wDp * 0.62f) else (bottom - 16f).coerceIn(56f, wDp * 0.46f)
                 val cx = if (expanded) wDp / 2f else wDp * 0.72f
                 val box = floatArrayOf(cx - side / 2, bottom - side, cx + side / 2, bottom)
                 // The text block's height (title, big number, the lines below) decides how tall the small plants can be.
-                val textBottom = 14f + 18f + 40f + (if (tall) lines.size else 1) * 17f + 6f
+                val textBottom = 14f + 19f + 45f + (if (tall) lines.size else 1) * 17f + 6f
                 val mini = if (expanded) (side * 0.42f).coerceAtMost(80f) else (bottom - textBottom).coerceIn(0f, 64f)
                 // A dose that is due now gets its own button: one tap marks it taken.
                 if (doseDue != null) {
@@ -246,6 +246,16 @@ class BloomWidget : AppWidgetProvider() {
                     v.setTextViewText(R.id.w_dose, doseDue.label)
                     v.setOnClickPendingIntent(R.id.w_dose, doseDue.intent)
                 } else v.setViewVisibility(R.id.w_dose, View.GONE)
+                // Only one filled button: with a dose due, starting a session steps back.
+                v.setInt(
+                    R.id.w_focus, "setBackgroundResource",
+                    when {
+                        doseDue != null -> if (look.light) R.drawable.widget_btn_quiet_light else R.drawable.widget_btn_quiet
+                        look.light -> R.drawable.widget_btn_light
+                        else -> R.drawable.widget_btn
+                    },
+                )
+                v.setTextColor(R.id.w_focus, if (doseDue != null) look.text else look.onAccent)
                 // While a session runs, one button that opens it; otherwise quick-start buttons.
                 v.setTextViewText(
                     R.id.w_focus,

@@ -11,10 +11,10 @@ import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.meds.MedAlarms
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 /** A small widget for medications alone: the next dose, today's count, and one tap to log it. */
 class MedsWidget : AppWidgetProvider() {
@@ -32,7 +32,7 @@ class MedsWidget : AppWidgetProvider() {
         /** What to say when no dose is left to offer today. [missed]: names of doses that passed without a log. */
         internal fun restText(taken: Int, due: Int, missed: List<String>): String = when {
             due == 0 -> "Nothing due today"
-            taken >= due -> "All taken ✓"
+            taken >= due -> "All taken"
             missed.isNotEmpty() -> "Not logged: ${missed.joinToString(", ")}"
             else -> "All logged"
         }
@@ -52,6 +52,8 @@ class MedsWidget : AppWidgetProvider() {
                 v.setTextColor(R.id.m_name, look.text)
                 v.setTextColor(R.id.m_title, look.muted)
                 v.setTextColor(R.id.m_count, look.muted)
+                v.setTextColor(R.id.m_took, look.onAccent)
+                v.setInt(R.id.m_took, "setBackgroundResource", if (look.light) R.drawable.widget_btn_light else R.drawable.widget_btn)
                 v.setOnClickPendingIntent(R.id.m_root, BloomWidget.launch(context, MainActivity.ACTION_MEDS, 17))
                 if (dose != null) {
                     val day = if (dose.at.toLocalDate() == LocalDate.now()) "" else "Yesterday "

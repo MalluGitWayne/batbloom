@@ -2,64 +2,46 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.quit.DoseAlarms
 import com.malluwayne.batbloom.quit.QuitMath
 import com.malluwayne.batbloom.stats.Treat
-import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** Short, general tips; one a day. */
 private val QuitTips = listOf(
@@ -97,149 +79,81 @@ fun QuitScreen(modifier: Modifier) {
     val askBreathe by com.malluwayne.batbloom.Nav.breathe.collectAsState()
     LaunchedEffect(askBreathe) { if (askBreathe) { breathe = true; com.malluwayne.batbloom.Nav.breathe.value = false } }
     var slipAsk by remember { mutableStateOf(false) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val slips by prefs.slips.collectAsState()
     val since = remember { DateTimeFormatter.ofPattern("EEE d MMM, h:mm a") }
 
     LaunchedEffect(quit, today) { DoseAlarms.checkBadges(ctx) }
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Quit", style = MaterialTheme.typography.headlineMedium)
-                val q = quit
-                Text(
-                    when {
-                        q == null -> "Set your quit day to start"
-                        q.atTime(quitTime).atZone(zone).isAfter(now) -> "Quit day: " + since.format(q.atTime(quitTime))
-                        else -> "Smoke-free since " + since.format(q.atTime(quitTime))
-                    },
-                    color = Muted, fontSize = 13.sp,
+    val cravings by prefs.cravings.collectAsState()
+    val start = quit?.atTime(quitTime)?.atZone(zone)
+    val passed = start?.let { java.time.Duration.between(it, now) }
+    val progress = start?.let { QuitMath.progress(it, now, smoking.perDay, smoking.packSize, smoking.packPrice) }
+    val saving = treat.name.isNotBlank() && treat.price > 0
+    when {
+        page == "health" && start != null && passed != null -> MilestonesPage(modifier, start, passed) { page = "" }
+        page == "savings" && progress != null -> SavingsPage(modifier, progress, smoking, treat) { page = "" }
+        page == "cravings" && cravings.isNotEmpty() -> CravingsPage(modifier, cravings, today, zone) { page = "" }
+        else -> Page(modifier, gap = Space.m) {
+            ScreenHeader(
+                "Quit",
+                when {
+                    start == null -> "Set your quit day to start"
+                    start.isAfter(now) -> "Quit day: " + since.format(start)
+                    else -> "Smoke-free since " + since.format(start)
+                },
+            ) { TextButton({ setup = true }) { Text("Edit") } }
+
+            if (start == null || passed == null || progress == null) SectionCard {
+                Text("Ready to quit?", style = MaterialTheme.typography.titleLarge)
+                Text("Pick your quit day, or start now. Batbloom counts your smoke-free time, the money you save and your health milestones.", color = Muted)
+                PrimaryButton("I've quit now") { prefs.quitNow() }
+                TextButton({ setup = true }, Modifier.fillMaxWidth()) { Text("Pick a day") }
+            }
+            else {
+                SmokeFreeCard(start, passed, onQuitNow = { prefs.quitNow() }, onBreathe = { breathe = true }, onSlip = { slipAsk = true })
+                if (slips.isNotEmpty()) Text(
+                    "${slips.size} slip${if (slips.size == 1) "" else "s"} logged, last ${sinceLabel(nowMs - slips.last())}. Every smoke-free day still counts.",
+                    Modifier.fillMaxWidth(), color = Muted, style = MaterialTheme.typography.bodySmall,
                 )
             }
-            TextButton({ setup = true }) { Text("Edit") }
-        }
 
-        // Not set up yet: a gentle prompt instead of a dialog that pops up on its own.
-        if (!setupDone) SectionCard(modifier = Modifier.clickable { setup = true }) {
-            Text("Set up your tracker", fontWeight = FontWeight.SemiBold)
-            Text("Add how much you smoked and what a pack costs, for your savings. Tap to start.", color = Muted, fontSize = 13.sp)
-        }
+            // Not set up yet: a gentle prompt instead of a dialog that pops up on its own.
+            if (!setupDone) Group { NavRow("Set up your tracker", "Add how much you smoked and what a pack costs, for your savings.") { setup = true } }
 
-        val q = quit
-        if (q == null) {
-            SectionCard {
-                Text("Ready to quit?", style = MaterialTheme.typography.titleMedium)
-                Text("Pick your quit day, or start now. Batbloom counts your smoke-free time, the money you save and your health milestones.", color = Muted, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ prefs.quitNow() }) { Text("I've quit now") }
-                    OutlinedButton({ setup = true }) { Text("Pick a day") }
+            if (start != null && passed != null && progress != null) Group {
+                NavRow("Health milestones", "${com.malluwayne.batbloom.quit.Milestones.reached(passed).size} of ${com.malluwayne.batbloom.quit.Milestones.all.size} reached") { page = "health" }
+                if (!passed.isNegative || saving) {
+                    RowLine()
+                    NavRow("Savings", if (saving) "For ${treat.name}" else "${progress.notSmoked} cigarettes not smoked", rupees(progress.moneySaved)) { page = "savings" }
+                }
+                if (cravings.isNotEmpty()) {
+                    RowLine()
+                    NavRow("Cravings", null, "${com.malluwayne.batbloom.quit.Cravings.perDay(cravings, today, zone).takeLast(7).sum()} this week") { page = "cravings" }
                 }
             }
-        } else {
-            val start = q.atTime(quitTime).atZone(zone)
-            MilestoneHero(start, java.time.Duration.between(start, now), onQuitNow = { prefs.quitNow() })
+            else if (cravings.isNotEmpty()) Group { NavRow("Cravings") { page = "cravings" } }
 
-            // Help in the moment
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button({ breathe = true }, Modifier.weight(1f)) { Text("Craving? Breathe") }
-                OutlinedButton({ slipAsk = true }, Modifier.weight(1f)) { Text("I slipped") }
-            }
-            if (slips.isNotEmpty()) Text(
-                "${slips.size} slip${if (slips.size == 1) "" else "s"} logged \u00B7 last ${sinceLabel(nowMs - slips.last())}. Every smoke-free day still counts.",
-                color = Muted, fontSize = 12.sp,
-            )
-
-            val p = QuitMath.progress(start, now, smoking.perDay, smoking.packSize, smoking.packPrice)
-            val perYear = if (smoking.packSize > 0) smoking.perDay * 365.0 / smoking.packSize * smoking.packPrice else 0.0
-            if (!p.sinceQuit.isNegative) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuitTile("${p.notSmoked}", "cigarettes not smoked", Modifier.weight(1f))
-                    QuitTile(rupees(p.moneySaved), "saved", Modifier.weight(1f), Teal)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuitTile(QuitMath.formatDuration(p.lifeRegained), "life regained", Modifier.weight(1f), Lavender)
-                    QuitTile(rupees(perYear), "saved every year", Modifier.weight(1f), Gold)
-                }
+            // Why I'm quitting (written in Edit)
+            if (reason.isNotBlank()) SectionCard {
+                Text("Why I'm quitting", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text(reason)
             }
 
-            // Saving for a treat
-            if (treat.name.isNotBlank() && treat.price > 0) SectionCard {
-                val frac = (p.moneySaved / treat.price).coerceIn(0.0, 1.0).toFloat()
+            // Tips: today's first, swipe for more, or hide them (turn back on in Edit).
+            val showTips by prefs.quitTips.collectAsState()
+            if (showTips) SectionCard {
+                val first = (today.toEpochDay() % QuitTips.size).toInt()
+                val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first) { QuitTips.size }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Saving for ${treat.name}", fontWeight = FontWeight.SemiBold)
-                        Text("${rupees(p.moneySaved.coerceAtMost(treat.price))} of ${rupees(treat.price)}", color = Muted, fontSize = 13.sp)
+                    Text("Tip ${pager.currentPage + 1} of ${QuitTips.size}", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.IconButton({ prefs.setQuitTips(false) }) {
+                        androidx.compose.material3.Icon(Lucide.Close, contentDescription = "Hide tips", tint = Muted, modifier = Modifier.size(20.dp))
                     }
-                    Text(if (frac >= 1f) "🎉" else "${(frac * 100).roundToInt()}%", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Teal)
                 }
-                Meter(frac, Lavender)
-                val perDay = if (smoking.packSize > 0) smoking.perDay.toDouble() / smoking.packSize * smoking.packPrice else 0.0
-                Text(
-                    if (frac >= 1f) "You've saved enough. Treat yourself!"
-                    else if (perDay > 0) "About ${((treat.price - p.moneySaved) / perDay).roundToInt().coerceAtLeast(1)} more smoke-free days" else "",
-                    color = Muted, fontSize = 12.sp,
-                )
+                androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 16.dp, verticalAlignment = Alignment.Top) { i -> Text(QuitTips[i], Modifier.fillMaxWidth()) }
             }
         }
-
-        // Why I'm quitting (written in Edit)
-        if (reason.isNotBlank()) SectionCard(modifier = Modifier.clickable { setup = true }) {
-            Text("Why I'm quitting", color = Lavender, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(reason, fontSize = 17.sp)
-        }
-
-        // Cravings: how often, and what sets them off
-        val cravings by prefs.cravings.collectAsState()
-        if (cravings.isNotEmpty()) SectionCard {
-            val days = com.malluwayne.batbloom.quit.Cravings.perDay(cravings, today, zone)
-            val dates = (13 downTo 0).map { today.minusDays(it.toLong()) }
-            val week = days.takeLast(7).sum()
-            val before = days.take(7).sum()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Cravings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text(
-                    when {
-                        before > 0 && week < before -> "Fewer than last week"
-                        before > 0 && week > before -> "More than last week"
-                        else -> "$week this week"
-                    },
-                    color = if (before > 0 && week < before) Teal else Muted, fontSize = 13.sp,
-                )
-            }
-            BarChart(
-                days.map { it.toFloat() }, dates.map { it.dayOfWeek.name.take(1) },
-                dates.map { DateTimeFormatter.ofPattern("EEE d MMM").format(it) }, Lavender,
-                format = { n -> "${n.toInt()} craving${if (n.toInt() == 1) "" else "s"}" }, height = 96.dp,
-            )
-            com.malluwayne.batbloom.quit.Cravings.topTrigger(cravings)?.let {
-                Text("Most often: ${it.lowercase()}", color = Muted, fontSize = 13.sp)
-            }
-        }
-
-        // Tips: today's first, swipe for more, ✕ to hide (turn back on in Edit).
-        val showTips by prefs.quitTips.collectAsState()
-        if (showTips) SectionCard {
-            val start = (today.toEpochDay() % QuitTips.size).toInt()
-            val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start) { QuitTips.size }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Tip", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("${pager.currentPage + 1}/${QuitTips.size}", color = Muted, fontSize = 12.sp)
-                androidx.compose.material3.IconButton({ prefs.setQuitTips(false) }, Modifier.size(32.dp)) {
-                    androidx.compose.material3.Icon(
-                        androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "Hide tips",
-                        tint = Muted, modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 16.dp) { i ->
-                Text(QuitTips[i], fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
     }
 
     if (setup) QuitSetupDialog(firstRun = !setupDone) { saved -> setup = false; if (saved) { prefs.setSmokingSetupDone(); com.malluwayne.batbloom.Nav.wantNotifications(ctx) } }
@@ -257,68 +171,50 @@ fun QuitScreen(modifier: Modifier) {
     )
 }
 
-/** Guided breathing for a craving: in for 4, hold for 4, out for 6, for about two minutes. */
-@Composable
 /**
+ * Guided breathing for a craving: in for 4, hold for 4, out for 6, for about two minutes.
  * [onClose] gets true when the exercise ran to the end or the craving passed (counts toward achievements), and the
  * trigger picked ("" for none, null when it was closed straight away and shouldn't count as a craving).
  */
+@Composable
 private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
     var trigger by remember { mutableStateOf("") }
     val scale = remember { androidx.compose.animation.core.Animatable(0.55f) }
     var phase by remember { mutableStateOf("Breathe in") }
     var left by remember { mutableIntStateOf(112) }
     LaunchedEffect(Unit) {
-        val tween = { ms: Int -> androidx.compose.animation.core.tween<Float>(ms, easing = androidx.compose.animation.core.FastOutSlowInEasing) }
+        // The breath is timed on its own, so with the phone's animations off the circle jumps but the pace stays right.
+        suspend fun breath(to: Float, seconds: Int) = kotlinx.coroutines.coroutineScope {
+            launch { scale.animateTo(to, androidx.compose.animation.core.tween(seconds * 1000, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            kotlinx.coroutines.delay(seconds * 1000L)
+            left -= seconds
+        }
         while (left > 0) {
-            phase = "Breathe in"; scale.animateTo(1f, tween(4000)); left -= 4
-            phase = "Hold"; kotlinx.coroutines.delay(4000); left -= 4
-            phase = "Breathe out"; scale.animateTo(0.55f, tween(6000)); left -= 6
+            phase = "Breathe in"; breath(1f, 4)
+            phase = "Hold"; breath(1f, 4)
+            phase = "Breathe out"; breath(0.55f, 6)
         }
         phase = "Well done"
     }
     // Closed within a few seconds without picking anything: opened by mistake, so not logged (null).
-    androidx.compose.ui.window.Dialog({ onClose(left <= 0, if (trigger.isBlank() && left > 104) null else trigger) }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.fillMaxSize().background(Color(0xF0081018)).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-        ) {
-            Text(phase, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(30.dp))
-            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(280.dp)) {
-                val r = size.minDimension / 2 * scale.value
-                drawCircle(Brush.radialGradient(listOf(Color(0x557FE3D0), Color.Transparent), center, r * 1.35f), r * 1.35f)
-                drawCircle(Brush.radialGradient(listOf(Color(0xFF30D158), Color(0xFF1F8A3A)), center, r), r)
-            }
-            Spacer(Modifier.height(30.dp))
-            Text(if (left > 0) "${left / 60}:${"%02d".format(left % 60)} left" else "The craving should be easing now.", color = Color(0xFFCBD2F0))
-            Text("Cravings usually pass in 3 to 5 minutes.", color = Color(0xFF8FA3C7), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.height(24.dp))
-            Text("What set it off?", color = Color(0xFF8FA3C7), fontSize = 13.sp)
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                com.malluwayne.batbloom.quit.Cravings.triggers.forEach { t ->
-                    val on = trigger == t
-                    Text(
-                        t, color = if (on) Color(0xFF0B2A26) else Color(0xFFCBD2F0), fontSize = 13.sp,
-                        modifier = Modifier.background(if (on) Color(0xFF30D158) else Color(0x22FFFFFF), RoundedCornerShape(50))
-                            .clickable { trigger = if (on) "" else t }.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+    androidx.compose.ui.window.Dialog({ onClose(left <= 0, if (trigger.isBlank() && left > 104) null else trigger) }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Dark in both themes: it's a calm moment, often at night.
+        BatbloomTheme(DarkPalette) {
+            Page(Modifier.safeDrawingPadding(), centred = true) {
+                Text(phase, style = MaterialTheme.typography.headlineMedium)
+                val circle = Accent
+                androidx.compose.foundation.Canvas(Modifier.padding(vertical = Space.xl).size(240.dp)) { drawCircle(circle, size.minDimension / 2 * scale.value) }
+                Text(if (left > 0) "${left / 60}:${"%02d".format(left % 60)} left" else "The craving should be easing now.")
+                Text("Cravings usually pass in 3 to 5 minutes.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(Space.l))
+                Text("What set it off?", color = Muted, style = MaterialTheme.typography.bodySmall)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally)) {
+                    com.malluwayne.batbloom.quit.Cravings.triggers.forEach { t -> ChoiceChip(t, trigger == t) { trigger = if (trigger == t) "" else t } }
                 }
+                Spacer(Modifier.height(Space.l))
+                PrimaryButton("The craving has passed") { onClose(true, trigger) }
             }
-            Spacer(Modifier.height(12.dp))
-            Button({ onClose(true, trigger) }) { Text("The craving has passed") }
         }
-    }
-}
-
-@Composable
-private fun QuitTile(value: String, label: String, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
-    SectionCard(modifier = modifier) {
-        Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
-        Text(label, fontSize = 12.sp, color = Muted)
     }
 }
 
@@ -400,28 +296,8 @@ private fun QuitSetupDialog(firstRun: Boolean, onClose: (Boolean) -> Unit) {
             }
         },
     )
-    if (pickDate) {
-        val st = rememberDatePickerState((quit ?: java.time.LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pickDate = false },
-            confirmButton = {
-                TextButton({
-                    st.selectedDateMillis?.let { prefs.setQuitDate(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                    pickDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pickDate = false }) { Text("Cancel") } },
-        ) { DatePicker(st) }
-    }
-    if (pickTime) {
-        val st = rememberTimePickerState(quitTime.hour, quitTime.minute, false)
-        AlertDialog(
-            onDismissRequest = { pickTime = false },
-            confirmButton = { TextButton({ prefs.setQuitTime(LocalTime.of(st.hour, st.minute)); pickTime = false }) { Text("OK") } },
-            dismissButton = { TextButton({ pickTime = false }) { Text("Cancel") } },
-            text = { TimePicker(st) },
-        )
-    }
+    if (pickDate) DateDialog(quit ?: java.time.LocalDate.now(), { pickDate = false }) { prefs.setQuitDate(it) }
+    if (pickTime) TimeDialog(quitTime, { pickTime = false }) { prefs.setQuitTime(it) }
 }
 
 @Composable

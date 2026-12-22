@@ -28,7 +28,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -41,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** A thin progress bar on a quiet neutral track. */
 @Composable
@@ -74,7 +72,7 @@ fun BarChart(
     if (values.isEmpty()) return
     var sel by remember(values.size, selected) { mutableIntStateOf(selected.coerceIn(0, values.lastIndex)) }
     val grow = remember { Animatable(0f) }
-    LaunchedEffect(values) { grow.snapTo(0f); grow.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(values) { grow.snapTo(0f); grow.animateTo(1f, tween(300, easing = FastOutSlowInEasing)) }
     val top = values.maxOrNull() ?: 0f
     // A goal far above every bar would squash them flat: then the bars keep the height and the goal is only named.
     val refFits = reference != null && reference > 0f && (top <= 0f || reference <= top * 1.6f)
@@ -86,8 +84,8 @@ fun BarChart(
     Column(modifier.fillMaxWidth()) {
         // The selected bar's value, where the eye starts.
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(format(values[sel]), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("  " + names.getOrElse(sel) { "" }, color = muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
+            Text(format(values[sel]), fontSize = Type.title, fontWeight = FontWeight.Bold)
+            Text("  " + names.getOrElse(sel) { "" }, color = muted, fontSize = Type.small, modifier = Modifier.padding(bottom = 2.dp))
         }
         Canvas(
             Modifier.fillMaxWidth().height(height).padding(top = 8.dp)
@@ -122,14 +120,14 @@ fun BarChart(
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             labels.forEachIndexed { i, l ->
                 Text(
-                    l, Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 11.sp, maxLines = 1,
+                    l, Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = Type.caption, maxLines = 1,
                     color = if (i == sel) MaterialTheme.colorScheme.onSurface else muted,
                     fontWeight = if (i == sel) FontWeight.SemiBold else FontWeight.Normal,
                 )
             }
         }
         if (reference != null && referenceLabel != null) Text(
-            (if (refFits) "- - " else "↑ ") + referenceLabel, color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
+            (if (refFits) "- - " else "") + referenceLabel, color = muted, fontSize = Type.caption, modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -139,10 +137,10 @@ fun BarChart(
 fun LineChart(values: List<Int>, names: List<String>, pass: Int, color: Color, modifier: Modifier = Modifier, height: Dp = 120.dp) {
     if (values.size < 2) return
     val muted = Muted
-    val ok = Teal
+    val ok = Accent
     val surface = MaterialTheme.colorScheme.surfaceContainer
     val grow = remember { Animatable(0f) }
-    LaunchedEffect(values) { grow.snapTo(0f); grow.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(values) { grow.snapTo(0f); grow.animateTo(1f, tween(300, easing = FastOutSlowInEasing)) }
     val lo = (minOf(values.min(), pass) - 8).coerceAtLeast(0)
     val hi = (maxOf(values.max(), pass) + 8).coerceAtMost(100)
     val desc = "Scores: " + names.zip(values).joinToString(", ") { (n, v) -> "$n $v%" } + ". Pass mark $pass%."
@@ -157,7 +155,7 @@ fun LineChart(values: List<Int>, names: List<String>, pass: Int, color: Color, m
             val shown = (pts.size * grow.value).toInt().coerceIn(1, pts.size)
             val line = Path().apply { pts.take(shown).forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) } }
             val area = Path().apply { addPath(line); lineTo(pts[shown - 1].x, size.height); lineTo(pts[0].x, size.height); close() }
-            drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent), 0f, size.height))
+            drawPath(area, color.copy(alpha = 0.10f))
             drawPath(line, color, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
             pts.take(shown).forEachIndexed { i, p ->
                 val last = i == pts.lastIndex
@@ -166,9 +164,9 @@ fun LineChart(values: List<Int>, names: List<String>, pass: Int, color: Color, m
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text(names.first(), color = muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("- - pass $pass%", color = muted, fontSize = 11.sp)
-            Text(names.last(), color = muted, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+            Text(names.first(), color = muted, fontSize = Type.caption, modifier = Modifier.weight(1f))
+            Text("- - pass $pass%", color = muted, fontSize = Type.caption)
+            Text(names.last(), color = muted, fontSize = Type.caption, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
         }
     }
 }

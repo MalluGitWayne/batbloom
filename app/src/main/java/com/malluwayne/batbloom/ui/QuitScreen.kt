@@ -301,12 +301,12 @@ private fun QuitSetupDialog(firstRun: Boolean, onClose: (Boolean) -> Unit) {
 }
 
 @Composable
-fun NumberBox(label: String, value: String, whole: Boolean = false, onChange: (String) -> Unit) {
+fun NumberBox(label: String, value: String, whole: Boolean = false, error: String? = null, onChange: (String) -> Unit) {
     OutlinedTextField(
-        // Whole numbers take digits only (a leading minus stays, for corrections); amounts also take one decimal
-        // point, with a decimal comma read as a point.
-        value, { onChange(if (whole) (if (it.startsWith("-")) "-" else "") + it.filter(Char::isDigit).take(6) else decimalInput(it).take(7)) },
+        // Whole numbers take digits only; amounts also take one decimal point, with a decimal comma read as a point.
+        value, { onChange(if (whole) it.filter(Char::isDigit).take(6) else decimalInput(it).take(7)) },
         label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        keyboardOptions = KeyboardOptions(keyboardType = if (whole) KeyboardType.Number else KeyboardType.Decimal),
+        isError = error != null, supportingText = error?.let { { Text(it) } },
     )
 }

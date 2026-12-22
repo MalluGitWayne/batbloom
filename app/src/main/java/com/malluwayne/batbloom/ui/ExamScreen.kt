@@ -75,7 +75,6 @@ fun ExamScreen(modifier: Modifier) {
             d to sessions.filter { it.tag == Tags.FMGE && it.status == Status.DONE && Stats.dayOf(it.startedAt, zone) == d }.sumOf { it.plannedMinutes }
         }
     }
-    var settings by remember { mutableStateOf(false) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val mcqJson by prefs.mcq.collectAsState()
     val mcqGoal by prefs.mcqGoal.collectAsState()
@@ -83,15 +82,20 @@ fun ExamScreen(modifier: Modifier) {
     val practiceJson by prefs.mcqPractice.collectAsState()
     val practice = remember(practiceJson) { ExamPlan.parseTests(practiceJson) }
     var askMcq by remember { mutableStateOf(false) }
-    var addTest by remember { mutableStateOf(false) }
-    fun addMcq(k: Int) {
-        val day = LocalDate.now(zone)
+    // What's typed in the two forms stays when a sheet is closed by accident; saving empties them.
+    val set = remember { QuestionSet() }
+    var newTest by remember { mutableStateOf(TestForm()) }
+    var test by remember { mutableStateOf<TestForm?>(null) }
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    /** Adds [k] questions to [day] (a minus takes them away) and returns how much the count really changed. */
+    fun addMcq(k: Int, day: LocalDate = LocalDate.now(zone)): Int {
         val m = ExamPlan.parseMcq(prefs.mcq.value).toMutableMap()
         val before = m[day] ?: 0
         m[day] = (before + k).coerceAtLeast(0)
-        prefs.setMcq(ExamPlan.formatMcq(m, day))
+        prefs.setMcq(ExamPlan.formatMcq(m, LocalDate.now(zone)))
         prefs.addMcqTotal(m.getValue(day) - before)
         app.appScope.launch { com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(app) }
+        return m.getValue(day) - before
     }
 
     fun study(subject: String) {
@@ -103,9 +107,10 @@ fun ExamScreen(modifier: Modifier) {
     val dayMonth = { d: LocalDate -> DateTimeFormatter.ofPattern(if (d.year == today.year) "d MMM" else "d MMM yyyy", locale).format(d) }
     when (page) {
         "subjects" -> SubjectsPage(modifier, subjects, studiedDays, exam, today, dayMonth, ::study) { page = "" }
-        "tests" -> TestsPage(modifier, tests, practice, dayMonth, ::study, { addTest = true }) { page = "" }
-        else -> Page(modifier, gap = Space.m) {
-            ScreenHeader("Exam", "FMGE preparation") { TextButton({ settings = true }) { Text("Edit") } }
+        "tests" -> TestsPage(modifier, tests, practice, dayMonth, ::study, { i -> test = if (i == null) newTest.takeIf { !it.saved } ?: TestForm().also { newTest = it } else TestForm(i, tests[i]) }) { page = "" }
+        "settings" -> ExamSettingsPage(modifier) { page = "" }
+        else -> Page(modifier, gap = Space.m, scroll = scroll) {
+            ScreenHeader("Exam", "FMGE preparation") { TextButton({ page = "settings" }) { Text("Edit") } }
 
             // The countdown, today's study, and what to study next
             SectionCard {
@@ -113,7 +118,7 @@ fun ExamScreen(modifier: Modifier) {
                 if (e == null) {
                     Text("When is your exam?", style = MaterialTheme.typography.titleLarge)
                     Text("Set the date to see a countdown and whether your pace will cover every subject in time.", color = Muted)
-                    CardLink({ settings = true }) { Text("Set exam date") }
+                    CardLink({ page = "settings" }) { Text("Set exam date") }
                 } else {
                     val days = ChronoUnit.DAYS.between(today, e)
                     Column {
@@ -121,7 +126,7 @@ fun ExamScreen(modifier: Modifier) {
                             when { days > 0 -> "$days"; days == 0L -> "Today"; else -> "Done" },
                             style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.SemiBold,
                         )
-                        Text(when { days > 1 -> "days to FMGE"; days == 1L -> "day to FMGE"; days == 0L -> "Exam day. Good luck!"; else -> "Exam was ${-days} days ago" })
+                        Text(when { days > 1 -> "days to FMGE"; days == 1L -> "day to FMGE"; days == 0L -> "Exam day. Good luck!"; days == -1L -> "Exam was yesterday"; else -> "Exam was ${-days} days ago" })
                         Text(
                             DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy").format(e) + if (days >= 14) " \u00B7 ${days / 7} weeks" else "",
                             color = Muted, style = MaterialTheme.typography.bodySmall,
@@ -165,7 +170,7 @@ fun ExamScreen(modifier: Modifier) {
                     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                     listOf(10, 25, 50).forEach { k ->
                         androidx.compose.material3.FilledTonalButton(
-                            { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick); addMcq(k) },
+                            { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick); val day = today; val n = addMcq(k, day); Notice.show("$n questions added") { addMcq(-n, day) } },
                             Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(Radius.medium),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
                         ) { Text("+$k", maxLines = 1) }
@@ -200,94 +205,8 @@ fun ExamScreen(modifier: Modifier) {
         }
     }
 
-    if (settings) ExamSettingsDialog { settings = false }
-    if (askMcq) {
-        var v by remember { mutableStateOf("") }
-        var right by remember { mutableStateOf("") }
-        var subject by remember { mutableStateOf<String?>(null) }
-        var pick by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { askMcq = false },
-            title = { Text("Log a set of questions") },
-            text = {
-                Column {
-                    NumberBox("How many? (use \u2212 to correct)", v, whole = true) { v = it }
-                    Row { TextButton({ v = "-" + v.trimStart('-') }) { Text("Make it \u2212") } }
-                    if (!v.startsWith("-")) {
-                        NumberBox("How many right? (optional)", right, whole = true) { right = it }
-                        Box {
-                            TextButton({ pick = true }) { Text("Subject: " + (subject ?: "mixed")); androidx.compose.material3.Icon(Lucide.Down, null) }
-                            androidx.compose.material3.DropdownMenu(pick, { pick = false }) {
-                                androidx.compose.material3.DropdownMenuItem({ Text("Mixed") }, { subject = null; pick = false })
-                                Tags.fmgeSubjects.filter { it != Tags.MCQ }.forEach { s ->
-                                    androidx.compose.material3.DropdownMenuItem({ Text(s) }, { subject = s; pick = false })
-                                }
-                            }
-                        }
-                        Text("With the number right, Batbloom tracks your accuracy and finds weak subjects.", color = Muted, fontSize = Type.caption)
-                    }
-                }
-            },
-            confirmButton = { TextButton({
-                v.toIntOrNull()?.let { n ->
-                    addMcq(n)
-                    val r = right.toIntOrNull()
-                    if (n > 0 && r != null) prefs.setMcqPractice(ExamPlan.formatTests(ExamPlan.trimPractice(
-                        practice + MockTest(today, "Practice", r.coerceIn(0, n), n, subject?.let { mapOf(it to (r.coerceIn(0, n) to n)) } ?: emptyMap()),
-                    )))
-                }
-                askMcq = false
-            }) { Text("Add") } },
-            dismissButton = { TextButton({ askMcq = false }) { Text("Cancel") } },
-        )
-    }
-    if (addTest) {
-        var name by remember { mutableStateOf("") }
-        var score by remember { mutableStateOf("") }
-        var total by remember { mutableStateOf("300") }
-        var breakdown by remember { mutableStateOf(false) }
-        // Per subject: correct and asked, both optional; a subject counts only when both are filled in.
-        val correct = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-        val asked = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-        AlertDialog(
-            onDismissRequest = { addTest = false },
-            title = { Text("Add a test result") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.OutlinedTextField(name, { name = it.take(30) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name (e.g. GT 3)") })
-                    NumberBox("Score", score, whole = true) { score = it }
-                    NumberBox("Out of", total, whole = true) { total = it }
-                    TextButton({ breakdown = !breakdown }) { Text(if (breakdown) "Hide subject scores" else "Add subject scores (optional)") }
-                    if (breakdown) {
-                        Text("Correct / questions for any subjects you know. This finds your weakest subjects.", color = Muted, fontSize = Type.caption)
-                        subjects.forEach { st ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(st.subject, Modifier.weight(1f), fontSize = Type.small)
-                                SmallNumber(correct[st.subject].orEmpty()) { correct[st.subject] = it }
-                                Text("/", color = Muted)
-                                SmallNumber(asked[st.subject].orEmpty()) { asked[st.subject] = it }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    val s = score.toIntOrNull(); val tt = total.toIntOrNull()
-                    if (s != null && tt != null && tt > 0) {
-                        val parts = subjects.mapNotNull { st ->
-                            val c = correct[st.subject]?.toIntOrNull(); val a = asked[st.subject]?.toIntOrNull()
-                            if (c != null && a != null && a > 0) st.subject to (c.coerceIn(0, a) to a) else null
-                        }.toMap()
-                        prefs.setMockTests(ExamPlan.formatTests(ExamPlan.parseTests(prefs.mockTests.value) + MockTest(today, name.trim(), s.coerceIn(0, tt), tt, parts)))
-                        app.appScope.launch { com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(app) }
-                    }
-                    addTest = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton({ addTest = false }) { Text("Cancel") } },
-        )
-    }
+    if (askMcq) QuestionsSheet(set, today, practice, { askMcq = false }, ::addMcq)
+    test?.let { form -> TestSheet(form, subjects.map { it.subject }, today) { test = null } }
 }
 
 /** Every subject with its time, and when all of them will have been started. Tap one to study it. */
@@ -329,7 +248,7 @@ private fun SubjectsPage(
 @Composable
 private fun TestsPage(
     modifier: Modifier, tests: List<MockTest>, practice: List<MockTest>, dayMonth: (LocalDate) -> String,
-    study: (String) -> Unit, onAdd: () -> Unit, onBack: () -> Unit,
+    study: (String) -> Unit, onOpen: (Int?) -> Unit, onBack: () -> Unit,
 ) = SubPage("Mock tests", "Exam", modifier, onBack = onBack) {
     if (tests.isEmpty()) Text("Add your grand test and mock scores to see your trend against the pass mark (150 of 300).", Modifier.fillMaxWidth(), color = Muted)
     else {
@@ -350,7 +269,7 @@ private fun TestsPage(
             LineChart(shown.map { it.percent }, shown.map { dayMonth(it.date) }, ExamPlan.PASS_PERCENT, Accent)
         }
     }
-    PrimaryButton("Add a result", onClick = onAdd)
+    PrimaryButton("Add a result") { onOpen(null) }
     val weak = remember(tests, practice) { ExamPlan.weakSubjects(tests + practice) }
     if (tests.isNotEmpty() && weak.isNotEmpty()) {
         SectionTitle("Weakest subjects")
@@ -363,59 +282,18 @@ private fun TestsPage(
     }
     if (tests.isNotEmpty()) {
         SectionTitle("Results")
+        var all by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         Group {
-            tests.takeLast(5).reversed().forEachIndexed { i, t ->
-                if (i > 0) RowLine()
-                InfoRow(dayMonth(t.date) + if (t.name.isBlank()) "" else ", ${t.name}", "${t.score}/${t.total} \u00B7 ${t.percent}%")
+            tests.indices.reversed().take(if (all) tests.size else 5).forEachIndexed { n, i ->
+                val t = tests[i]
+                if (n > 0) RowLine()
+                NavRow(t.name.ifBlank { "Test" }, dayMonth(t.date), "${t.score}/${t.total} \u00B7 ${t.percent}%") { onOpen(i) }
             }
         }
+        if (!all && tests.size > 5) CardLink({ all = true }) { Text("Show all ${tests.size}") }
     }
 }
 
 private fun ago(d: LocalDate, today: LocalDate): String = when (val n = ChronoUnit.DAYS.between(d, today)) {
     0L -> "today"; 1L -> "yesterday"; else -> "$n days ago"
-}
-
-@Composable
-private fun SmallNumber(value: String, onChange: (String) -> Unit) {
-    androidx.compose.material3.OutlinedTextField(
-        value, { onChange(it.filter(Char::isDigit).take(3)) }, Modifier.width(64.dp), singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium,
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-    )
-}
-
-/** Exam date, daily goal and the study reminder (moved here from Settings). */
-@Composable
-private fun ExamSettingsDialog(onClose: () -> Unit) {
-    val prefs = BatbloomApp.instance.prefs
-    val exam by prefs.examDate.collectAsState()
-    val goal by prefs.dailyGoal.collectAsState()
-    var pick by remember { mutableStateOf(false) }
-    val fmt = remember { DateTimeFormatter.ofPattern("EEE d MMM yyyy") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Exam settings") },
-        confirmButton = { TextButton(onClose) { Text("Done") } },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Exam date", Modifier.weight(1f))
-                    TextButton({ pick = true }) { Text(exam?.let { fmt.format(it) } ?: "Set") }
-                    if (exam != null) androidx.compose.material3.IconButton({ prefs.setExamDate(null) }) { androidx.compose.material3.Icon(Lucide.Close, "Clear the exam date", tint = Muted) }
-                }
-                Text("Daily goal: ${Rules.formatMinutes(goal)}")
-                val slider = androidx.compose.material3.rememberSliderState(goal.toFloat(), 22, 30f..720f)
-                Slider(
-                    slider,
-                    onValueChange = { slider.value = it; prefs.setDailyGoal(((it / 30).roundToInt() * 30).coerceAtLeast(30)) },
-                    colors = SliderDefaults.colors(activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
-                )
-                val mcqGoal by prefs.mcqGoal.collectAsState()
-                StepRow("Daily questions goal", mcqGoal, 10, 1000, 10) { prefs.setMcqGoal(it) }
-                StudyReminderSection()
-            }
-        },
-    )
-    if (pick) DateDialog(exam ?: LocalDate.now().plusMonths(3), { pick = false }) { prefs.setExamDate(it) }
 }

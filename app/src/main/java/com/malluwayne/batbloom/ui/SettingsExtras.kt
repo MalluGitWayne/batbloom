@@ -34,23 +34,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Composable
-fun StudyReminderSection() {
-    val ctx = LocalContext.current
-    val prefs = BatbloomApp.instance.prefs
-    val on by prefs.fmgeReminder.collectAsState()
-    val time by prefs.fmgeTime.collectAsState()
-    var pick by remember { mutableStateOf(false) }
-    val fmt = remember { DateTimeFormatter.ofPattern("h:mm a") }
-    // Inside the exam settings dialog, so plain rows rather than a group.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Daily reminder", Modifier.weight(1f))
-        if (on) TextButton({ pick = true }) { Text(fmt.format(time)) }
-        Switch(on, { prefs.setFmgeReminder(it); Reminders.scheduleAll(ctx) }, Modifier.semantics { contentDescription = "Daily reminder" })
-    }
-    if (pick) TimeDialog(time, { pick = false }) { prefs.setFmgeTime(it); Reminders.scheduleAll(ctx) }
-}
-
 /** One line about the backups for the Settings list, and whether the last one failed. */
 fun backupSummary(ctx: android.content.Context): Pair<String, Boolean> {
     val auto = com.malluwayne.batbloom.data.AutoBackup

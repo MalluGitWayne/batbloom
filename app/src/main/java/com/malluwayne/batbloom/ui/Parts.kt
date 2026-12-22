@@ -37,6 +37,8 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +56,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 // The building blocks every screen shares.
 
@@ -273,6 +276,32 @@ fun StepLine(label: String, value: String, canLess: Boolean = true, canMore: Boo
 /** A quiet explanation under a [Group] or a heading. */
 @Composable
 fun Note(text: String, color: Color = Muted) = Text(text, Modifier.fillMaxWidth(), color = color, style = MaterialTheme.typography.bodySmall)
+
+/**
+ * A short task or choice, from the bottom of the screen where the thumb is: its name, its content, and one button.
+ * [onDone] says whether the sheet may close (false: something still has to be put right). [content] gets a way to close
+ * it, for choices that need no button ([done] = null).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(title: String, onClose: () -> Unit, done: String? = "Done", enabled: Boolean = true, onDone: () -> Boolean = { true }, content: @Composable ColumnScope.(() -> Unit) -> Unit) {
+    // Opens fully: no half-open step.
+    val state = androidx.compose.material3.rememberBottomSheetState(
+        androidx.compose.material3.SheetValue.Hidden, setOf(androidx.compose.material3.SheetValue.Hidden, androidx.compose.material3.SheetValue.Expanded),
+    )
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var closing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val close: () -> Unit = { if (!closing) { closing = true; scope.launch { state.hide() }.invokeOnCompletion { onClose() } } }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = state) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.m).padding(bottom = Space.m), Arrangement.spacedBy(Space.m)) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            // Scrolls when it's long; the button stays in reach.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { content(close) }
+            // Once, however fast it's tapped.
+            if (done != null) PrimaryButton(done, enabled = enabled) { if (!closing && onDone()) close() }
+        }
+    }
+}
 
 /** Asks for a time of day. */
 @OptIn(ExperimentalMaterial3Api::class)

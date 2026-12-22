@@ -21,9 +21,9 @@ class BatbloomApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        prefs = Prefs(this) // before the database: whether its file exists tells an updated app from a new one
         db = AppDatabase.create(this)
         repo = Repository(db, appScope)
-        prefs = Prefs(this)
         // A fresh process cannot have a live session, so a row still RUNNING was cut off (phone restart, app killed).
         // Closed mid-session (phone restart, app killed): undo the session's Do Not Disturb.
         if (FocusEngine.state.value is FocusEngine.State.Idle) com.malluwayne.batbloom.focus.Dnd.restore(this)

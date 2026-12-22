@@ -257,7 +257,7 @@ private fun NotificationAsk() {
     // 2. Reminders that already exist (a restored backup, a quit plan set before this version) need permission too.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         val app = BatbloomApp.instance
-        // Only things the user set up themselves: a fresh install has a default quit plan, which doesn't count.
+        // Only things the user set up themselves: an older version came with a quit plan, which doesn't count.
         val has = app.prefs.smokingSetupDone.value ||
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.db.meds().allNow().any { !it.archived } }
         if (has) Nav.wantNotifications(ctx)

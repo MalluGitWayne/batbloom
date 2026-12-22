@@ -60,8 +60,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun meds(): MedDao
 
     companion object {
+        const val FILE = "batbloom.db"
+
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "batbloom.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, FILE).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }
 

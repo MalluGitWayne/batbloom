@@ -8,12 +8,12 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 /**
- * A varenicline course as the user's doctor prescribed it. Everything is editable in Settings; the defaults
- * are the user's own plan (12 weeks from Sat 21 Nov 2026). Pure code, unit tested.
+ * A varenicline course as the user's doctor prescribed it. Everything is editable in the Meds tab; the defaults are
+ * the usual 12-week plan. Off ([on] false) it has no doses at all. Pure code, unit tested.
  */
 data class DoseSchedule(
-    val start: LocalDate = LocalDate.of(2026, 11, 21),
-    val courseDays: Int = 84,
+    val start: LocalDate,
+    val courseDays: Int = STANDARD_DAYS,
     /** Last day of phase 1 and of phase 2; phase 3 runs to the end of the course. */
     val phase1End: Int = 3,
     val phase2End: Int = 7,
@@ -21,14 +21,17 @@ data class DoseSchedule(
     val mg: List<Pair<Double, Double>> = listOf(0.5 to 0.0, 0.5 to 0.5, 1.0 to 1.0),
     val amTime: LocalTime = LocalTime.of(8, 0),
     val pmTime: LocalTime = LocalTime.of(20, 0),
+    val on: Boolean = true,
 ) {
+    companion object { const val STANDARD_DAYS = 84 }
+
     val endDate: LocalDate get() = start.plusDays(courseDays - 1L)
 
     /** Day 1 is [start]. Can be < 1 (before the course) or > [courseDays] (after it). */
     fun dayNumber(date: LocalDate): Int = (ChronoUnit.DAYS.between(start, date) + 1).toInt()
 
     fun dosesOnDay(day: Int): Pair<Double, Double> = when {
-        day < 1 || day > courseDays -> 0.0 to 0.0
+        !on || day < 1 || day > courseDays -> 0.0 to 0.0
         day <= phase1End -> mg[0]
         day <= phase2End -> mg[1]
         else -> mg[2]
@@ -48,7 +51,7 @@ data class DoseSchedule(
     /** Every dose from [from] (inclusive) to the end of the course. */
     fun slotsFrom(from: LocalDate): List<DoseSlot> {
         val first = maxOf(from, start)
-        if (first.isAfter(endDate)) return emptyList()
+        if (!on || first.isAfter(endDate)) return emptyList()
         return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(endDate) }.flatMap { slotsOn(it) }.toList()
     }
 

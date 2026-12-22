@@ -1,6 +1,7 @@
 package com.malluwayne.batbloom
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,6 +13,7 @@ import com.malluwayne.batbloom.data.MIGRATION_1_2
 import com.malluwayne.batbloom.data.MIGRATION_2_3
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.data.MedLogEntity
+import com.malluwayne.batbloom.data.Prefs
 import com.malluwayne.batbloom.data.SessionEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -20,6 +22,31 @@ import org.junit.Test
 
 /** Your data survives an update from an old version, and a restore. Uses its own database and settings files. */
 class DataSafetyTest {
+    /** Up to 1.46 one course and quit day were built in and saved only if edited: an update must not lose them. */
+    @Test fun anUpdatedInstallKeepsTheBuiltInPlanAndANewOneStartsWithNone() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val sp = base.getSharedPreferences("test_settle", Context.MODE_PRIVATE)
+        fun settled(existing: Boolean, before: SharedPreferences.Editor.() -> Unit = {}): Map<String, *> {
+            sp.edit().clear().apply(before).commit()
+            Prefs.settleCourse(sp, existing)
+            return sp.all
+        }
+        try {
+            assertEquals(mapOf("course_on" to true, "course_start" to "2026-11-21", "quit_date" to "2026-11-28"), settled(true))
+            // What was edited stays, a cleared quit day (saved as "") included.
+            assertEquals(
+                mapOf("course_on" to true, "course_start" to "2026-12-01", "quit_date" to ""),
+                settled(true) { putString("course_start", "2026-12-01"); putString("quit_date", "") },
+            )
+            assertEquals(mapOf("course_on" to false), settled(false))
+            // Decided once: the next start, when the database exists, changes nothing.
+            Prefs.settleCourse(sp, existing = true)
+            assertEquals(mapOf("course_on" to false), sp.all)
+        } finally {
+            sp.edit().clear().commit()
+        }
+    }
+
     private val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test fun updatingFromVersion2KeepsEverything() = runBlocking {

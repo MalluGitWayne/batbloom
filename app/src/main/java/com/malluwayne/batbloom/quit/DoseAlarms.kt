@@ -91,6 +91,18 @@ object DoseAlarms {
         setAlarm(context, at, receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
     }
 
+    /** Switches the varenicline course on or off. Off, its reminders go too, also one that's showing. */
+    fun setCourseOn(context: Context, on: Boolean) {
+        val prefs = app(context).prefs
+        val today = LocalDate.now()
+        if (!on) listOf(today.minusDays(1), today).flatMap { prefs.schedule.value.slotsOn(it) }.forEach {
+            cancelDoseNotification(context, it.key)
+            context.getSystemService(AlarmManager::class.java).cancel(againPi(context, it.key))
+        }
+        prefs.setCourseOn(on)
+        if (on) com.malluwayne.batbloom.Nav.wantNotifications(context)
+    }
+
     /** Marks [key] taken when tapped (used by the widget's dose button). */
     fun takenIntent(context: Context, key: String): PendingIntent = receiverIntent(context, ACTION_TAKEN, key, 400 + (key.hashCode() and 0xFF))
 

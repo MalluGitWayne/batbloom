@@ -70,7 +70,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
     var pickStart by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf<String?>(null) }
     var showPlan by remember { mutableStateOf(false) }
-    LaunchedEffect(schedule) { DoseAlarms.scheduleNext(ctx) }
+    LaunchedEffect(schedule) { DoseAlarms.scheduleNext(ctx); com.malluwayne.batbloom.widget.BloomWidget.refresh(ctx) }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -83,7 +83,23 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             Text("Quit-smoking course", color = Muted)
         }
 
-        SectionCard("Course") {
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Track this course", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                androidx.compose.material3.Switch(schedule.on, { on ->
+                    val first = !prefs.courseStarted
+                    DoseAlarms.setCourseOn(ctx, on)
+                    if (on && first) pickStart = true
+                })
+            }
+            Text(
+                if (schedule.on) "Off stops its reminders and hides its doses. Your plan and dose log are kept."
+                else "For varenicline your doctor prescribed. It starts as the usual 12-week plan; change the dates and doses to match your prescription.",
+                color = Muted, fontSize = 13.sp,
+            )
+        }
+
+        if (schedule.on) SectionCard("Course") {
             Text(
                 when {
                     day < 1 -> "Starts ${fmt.format(schedule.start)}"
@@ -111,7 +127,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             if (due > 0) Text("$taken of $due doses so far taken", color = Muted, fontSize = 13.sp)
         }
 
-        SectionCard("Tablets") {
+        if (schedule.on) SectionCard("Tablets") {
             val logged = schedule.slotsOn(today).filter { s -> doses.any { it.key == s.key } }.map { it.key }.toSet()
             val st = if (stockLeft >= 0) Doses.stock(schedule, stockLeft, strength, today, logged) else null
             Row(Modifier.fillMaxWidth().clickable { stockDialog = true }, verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +144,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             }
         }
 
-        SectionCard("Plan") {
+        if (schedule.on) SectionCard("Plan") {
             LabeledRow("Day 1", fmt.format(schedule.start))
             LabeledRow("Last day", "Day ${schedule.courseDays}, ${fmt.format(schedule.endDate)}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,7 +167,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                     MgChoice("Morning", am) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = v to pm })) }
                     MgChoice("Evening", pm) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = am to v })) }
                 }
-                TextButton({ prefs.setSchedule(DoseSchedule()) }) { Text("Reset to my original plan") }
+                TextButton({ prefs.setSchedule(DoseSchedule(schedule.start, amTime = schedule.amTime, pmTime = schedule.pmTime)) }) { Text("Reset to the usual 12-week plan") }
             }
             Text("Always follow your doctor's prescription.", color = Muted, fontSize = 12.sp)
         }

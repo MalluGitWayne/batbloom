@@ -16,10 +16,10 @@ import java.time.ZoneId
 
 class CourseTest {
     private val zone = ZoneId.of("Asia/Kolkata")
-    private val s = DoseSchedule() // the user's plan
+    private val s = DoseSchedule(LocalDate.of(2026, 11, 21)) // the usual plan
     private fun d(m: Int, day: Int) = LocalDate.of(if (m < 6) 2027 else 2026, m, day)
 
-    @Test fun defaultPlanMatchesPrescription() {
+    @Test fun defaultPlan() {
         assertEquals(1, s.dayNumber(d(11, 21)))
         assertEquals(8, s.dayNumber(d(11, 28)))
         assertEquals(d(2, 12), s.endDate)
@@ -32,6 +32,19 @@ class CourseTest {
         assertEquals(1.0 to 1.0, s.dosesOnDay(84))
         assertEquals(0.0 to 0.0, s.dosesOnDay(85))
         assertEquals(0.0 to 0.0, s.dosesOnDay(0))
+    }
+
+    @Test fun aCourseThatIsOffHasNoDosesOrBadges() {
+        val off = s.copy(on = false)
+        assertEquals(0.0 to 0.0, off.dosesOnDay(5))
+        assertTrue(off.slotsOn(d(11, 24)).isEmpty() && off.slotsFrom(d(11, 1)).isEmpty())
+        assertNull(off.nextSlot(d(11, 24).atTime(12, 0).atZone(zone)))
+        assertNull(off.missedSlot(d(11, 24).atTime(8, 30).atZone(zone), 4))
+        assertEquals(emptySet<String>(), Badges.earned(d(2, 12), off, null))
+        assertNull(Badges.dueDate("course", off, null))
+        assertNull(Badges.progress("halfway", d(12, 1), off, null, com.malluwayne.batbloom.quit.FocusFacts()))
+        // A long dose streak from before still counts toward its badges.
+        assertEquals(84, Badges.target("dose_all"))
     }
 
     @Test fun slotsAndNextDose() {

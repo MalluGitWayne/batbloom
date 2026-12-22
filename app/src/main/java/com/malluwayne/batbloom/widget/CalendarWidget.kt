@@ -39,6 +39,8 @@ data class CalendarData(
     val level: Map<Int, Float>,
     /** A day to ring in gold (the quit day), current month. */
     val special: Int? = null,
+    /** Days to ring in red (slips), current month. */
+    val slips: Set<Int> = emptySet(),
     val fill: Int,
     /** Value and label pairs shown beside the grid (or as a footer when narrow). */
     val figures: List<Pair<String, String>>,
@@ -69,25 +71,33 @@ object Calendars {
         )
     }
 
-    /** Smoke-free consistency: every day since the quit day is filled. */
+    /**
+     * Smoke-free consistency: every clean day since the quit day is filled; a day with a slip isn't, and starts the
+     * run again. [slips] are the times logged with "I slipped".
+     */
     fun smokeFree(
         quit: LocalDate?, today: LocalDate, zone: ZoneId,
         perDay: Int, packSize: Int, packPrice: Double,
         quitStart: java.time.ZonedDateTime? = quit?.atStartOfDay(zone),
+        slips: List<Long> = emptyList(),
     ): CalendarData {
         val ym = YearMonth.from(today)
         val name = ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
         if (quit == null) return CalendarData(ym, "Smoke-free", emptyMap(), fill = 0x7FE3D0, figures = listOf("\u2013" to "set a quit day"))
+        // Slips since quitting. "Restart from now" logs one in the same minute the new quit time starts: that one belongs
+        // to the time before.
+        val from = (quitStart ?: quit.atStartOfDay(zone)).plusMinutes(1).toInstant().toEpochMilli()
+        val slipDays = slips.filter { it >= from }.map { Stats.dayOf(it, zone) }.filter { !it.isAfter(today) }.toSet()
         val level = (1..ym.lengthOfMonth()).mapNotNull { day ->
             val date = ym.atDay(day)
-            if (date.isBefore(quit) || date.isAfter(today)) null else day to 1f
+            if (date.isBefore(quit) || date.isAfter(today) || date in slipDays) null else day to 1f
         }.toMap()
         val started = !today.isBefore(quit)
-        val daysFree = if (started) java.time.temporal.ChronoUnit.DAYS.between(quit, today).toInt() + 1 else 0
+        val daysFree = if (started) java.time.temporal.ChronoUnit.DAYS.between(quit, today).toInt() + 1 - slipDays.size else 0
         // Clean days in a row, counting back from today.
         var d = today
         var clean = 0
-        while (started && !d.isBefore(quit)) { clean++; d = d.minusDays(1) }
+        while (started && !d.isBefore(quit) && d !in slipDays) { clean++; d = d.minusDays(1) }
         val p = com.malluwayne.batbloom.quit.QuitMath.progress(
             (quitStart ?: quit.atStartOfDay(zone)), java.time.ZonedDateTime.now(zone), perDay, packSize, packPrice,
         )
@@ -102,6 +112,7 @@ object Calendars {
         return CalendarData(
             ym, "Smoke-free", level,
             special = if (YearMonth.from(quit) == ym) quit.dayOfMonth else null,
+            slips = slipDays.filter { YearMonth.from(it) == ym }.map { it.dayOfMonth }.toSet(),
             fill = 0x7FE3D0, figures = figures,
         )
     }
@@ -182,6 +193,7 @@ object Calendars {
                 c.drawCircle(cx, cy, radius, paint); paint.style = Paint.Style.FILL
             }
             when {
+                day in m.slips -> ring(0xFFFF6B6B.toInt())
                 day == m.special -> ring(0xFFFFD27F.toInt())
                 date == today && lv <= 0f -> ring(look.todayRing)
             }
@@ -283,7 +295,7 @@ class SmokeFreeWidget : AppWidgetProvider() {
     companion object {
         fun update(context: Context) = calendarUpdate(context, SmokeFreeWidget::class.java, { app, today, zone ->
             val sm = app.prefs.smoking.value
-            Calendars.smokeFree(app.prefs.quitDate.value, today, zone, sm.perDay, sm.packSize, sm.packPrice, app.prefs.quitStart(zone))
+            Calendars.smokeFree(app.prefs.quitDate.value, today, zone, sm.perDay, sm.packSize, sm.packPrice, app.prefs.quitStart(zone), app.prefs.slips.value)
         }, MainActivity.ACTION_QUIT, 16)
     }
 }

@@ -16,6 +16,9 @@ import java.time.LocalTime
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("batbloom", Context.MODE_PRIVATE)
 
+    // First, before anything below is read.
+    init { settleCourse(sp, existing = sp.all.isNotEmpty() || context.getDatabasePath(AppDatabase.FILE).exists()) }
+
     private val _selectedPlant = MutableStateFlow(sp.getString("plant", "moonflower")!!)
     val selectedPlant: StateFlow<String> = _selectedPlant
     fun setSelectedPlant(id: String) { sp.edit { putString("plant", id) }; _selectedPlant.value = id }
@@ -88,6 +91,7 @@ class Prefs(context: Context) {
     fun addSlip(at: Long) {
         val l = (_slips.value + at).sorted()
         sp.edit { putStringSet("slips", l.map { it.toString() }.toSet()) }; _slips.value = l
+        runCatching { com.malluwayne.batbloom.widget.BloomWidget.refresh(com.malluwayne.batbloom.BatbloomApp.instance) }
     }
 
     /** Whether the Exam tab shows. Off also pauses the daily study reminder. */
@@ -120,7 +124,7 @@ class Prefs(context: Context) {
     val subject: StateFlow<String> = _subject
     fun setSubject(s: String) { sp.edit { putString("subject", s) }; _subject.value = s }
 
-    private val _quitDate = MutableStateFlow(date("quit_date", "2026-11-28"))
+    private val _quitDate = MutableStateFlow(date("quit_date", null))
     val quitDate: StateFlow<LocalDate?> = _quitDate
     fun setQuitDate(d: LocalDate?) {
         putDate("quit_date", d); _quitDate.value = d
@@ -216,10 +220,10 @@ class Prefs(context: Context) {
         sp.edit { putString("treat_name", t.name).putFloat("treat_price", t.price.toFloat()) }; _treat.value = t
     }
 
-    // --- Varenicline course (defaults: the user's prescribed plan) ---
+    // --- Varenicline course (off until it's set up; then the usual plan, editable) ---
 
     private fun readSchedule(): DoseSchedule {
-        val d = DoseSchedule()
+        val d = DoseSchedule(LocalDate.now())
         fun dbl(k: String, v: Double) = sp.getFloat(k, v.toFloat()).toDouble()
         return DoseSchedule(
             start = date("course_start", d.start.toString()) ?: d.start,
@@ -233,6 +237,7 @@ class Prefs(context: Context) {
             ),
             amTime = LocalTime.ofSecondOfDay(sp.getInt("am_time", d.amTime.toSecondOfDay()).toLong()),
             pmTime = LocalTime.ofSecondOfDay(sp.getInt("pm_time", d.pmTime.toSecondOfDay()).toLong()),
+            on = sp.getBoolean(COURSE_ON, false),
         )
     }
     private val _schedule = MutableStateFlow(readSchedule())
@@ -245,9 +250,16 @@ class Prefs(context: Context) {
                 .putFloat("mg2a", s.mg[1].first.toFloat()).putFloat("mg2p", s.mg[1].second.toFloat())
                 .putFloat("mg3a", s.mg[2].first.toFloat()).putFloat("mg3p", s.mg[2].second.toFloat())
                 .putInt("am_time", s.amTime.toSecondOfDay()).putInt("pm_time", s.pmTime.toSecondOfDay())
+                .putBoolean(COURSE_ON, s.on)
         }
         _schedule.value = s
     }
+
+    /** Whether a course was ever set up: until then its start date is only a placeholder. */
+    val courseStarted: Boolean get() = sp.contains("course_start")
+
+    /** Switches the course on (from today, the first time) or off. The plan and the dose log are kept. */
+    fun setCourseOn(on: Boolean) = setSchedule(_schedule.value.let { it.copy(on = on, start = if (on && !courseStarted) LocalDate.now() else it.start) })
 
     /** Tablets left; negative means "not entered yet". */
     private val _tablets = MutableStateFlow(sp.getFloat("tablets_left", -1f).toDouble())
@@ -303,6 +315,24 @@ class Prefs(context: Context) {
     private val _fmgeTime = MutableStateFlow(LocalTime.ofSecondOfDay(sp.getInt("fmge_time", 9 * 3600).toLong()))
     val fmgeTime: StateFlow<LocalTime> = _fmgeTime
     fun setFmgeTime(t: LocalTime) { sp.edit { putInt("fmge_time", t.toSecondOfDay()) }; _fmgeTime.value = t }
+
+    companion object {
+        private const val COURSE_ON = "course_on"
+
+        /**
+         * Up to 1.46 every install had one particular course and quit day built in, saved only if edited. An install
+         * from then ([existing]; also a restored backup) relies on them, so they're written down once; a new one
+         * starts with neither. Committed at once: from the next start on, a new install looks like an old one.
+         */
+        fun settleCourse(sp: android.content.SharedPreferences, existing: Boolean) {
+            if (sp.contains(COURSE_ON)) return
+            sp.edit(commit = true) {
+                putBoolean(COURSE_ON, existing)
+                if (existing && !sp.contains("course_start")) putString("course_start", "2026-11-21")
+                if (existing && !sp.contains("quit_date")) putString("quit_date", "2026-11-28")
+            }
+        }
+    }
 
     private fun date(key: String, default: String?): LocalDate? {
         val s = if (sp.contains(key)) sp.getString(key, null) else default

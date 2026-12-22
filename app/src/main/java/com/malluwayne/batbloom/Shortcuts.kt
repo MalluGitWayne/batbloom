@@ -15,7 +15,7 @@ import com.malluwayne.batbloom.focus.FocusEngine
 object Shortcuts {
     fun update(context: Context) {
         val prefs = (context.applicationContext as BatbloomApp).prefs
-        fun intent(action: String) = Intent(context, MainActivity::class.java).setAction(action)
+        fun intent(action: String) = LaunchMark.add(context, Intent(context, MainActivity::class.java).setAction(action))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val icon = IconCompat.createWithResource(context, R.mipmap.ic_launcher)
         val list = buildList {
@@ -43,7 +43,7 @@ class FocusTileService : TileService() {
 
     override fun onClick() {
         val action = if (FocusEngine.isActive) MainActivity.ACTION_OPEN_FOCUS else MainActivity.ACTION_FOCUS
-        val intent = Intent(this, MainActivity::class.java).setAction(action)
+        val intent = LaunchMark.add(this, Intent(this, MainActivity::class.java).setAction(action))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 40, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

@@ -101,15 +101,11 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             }
         }
         SectionCard("Supply") {
-            val days = MedSchedule.daysOfStock(m, today)
+            val supply = remember(m, today, history) { MedSchedule.supply(m, today, com.malluwayne.batbloom.meds.DoseLogs(history)) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { stockDialog = true }) {
                 Text(
-                    when {
-                        m.stock < 0 -> "Not tracked · tap to add how many you have"
-                        days != null -> "${MedSchedule.fmtQty(m.stock)} left · lasts until ${DateTimeFormatter.ofPattern("EEE d MMM").format(MedSchedule.runsOutOn(m, today))}"
-                        else -> "${MedSchedule.fmtQty(m.stock)} left"
-                    },
-                    color = if (days != null && days <= 7) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    if (m.stock < 0) "Not tracked · tap to add how many you have" else MedSchedule.supplyText(m, supply),
+                    color = if (supply != null && !supply.enough && (supply.days <= 7 || supply.doses == 0)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Chevron()
@@ -121,7 +117,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             val monthLogs by remember(m.id, month) {
                 app.db.meds().logsInRange(m.id, month.atDay(1).toString(), month.plusMonths(1).atDay(1).toString())
             }.collectAsState(emptyList())
-            val taken = remember(monthLogs) { monthLogs.filter { it.status == DoseStatus.TAKEN }.mapNotNull { it.slot }.toSet() }
+            val doseLogs = remember(monthLogs) { com.malluwayne.batbloom.meds.DoseLogs(monthLogs) }
             val first = java.time.YearMonth.from(LocalDate.parse(m.startDate))
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -132,11 +128,11 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                 var dayShown by remember { mutableStateOf<LocalDate?>(null) }
                 MonthDots(month, today, onDay = { dayShown = it }) { d ->
                     val doses = if (d.isAfter(today)) emptyList() else MedSchedule.dosesOn(listOf(m), d)
-                    DayDoses(d, doses.size, doses.count { it.slot in taken })
+                    DayDoses(d, doses.size, doses.count { doseLogs.taken(it) })
                 }
                 dayShown?.let { d -> DayDosesDialog(m, d, monthLogs) { dayShown = null } }
                 val days = (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { !it.isAfter(today) }
-                    .map { d -> MedSchedule.dosesOn(listOf(m), d).let { l -> l.size to l.count { it.slot in taken } } }
+                    .map { d -> MedSchedule.dosesOn(listOf(m), d).let { l -> l.size to l.count { doseLogs.taken(it) } } }
                 val due = days.sumOf { it.first }
                 if (due > 0) Text("${days.sumOf { it.second } * 100 / due}% of doses taken this month", color = Muted, fontSize = 13.sp)
             }
@@ -174,7 +170,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                     // Empty means "don't track". Something that isn't a number (a lone ".") keeps the dialog open.
                     val v = text.toDoubleOrNull()
                     if (text.isNotBlank() && v == null) return@TextButton
-                    BatbloomApp.instance.appScope.launch { Meds.save(ctx, m.copy(stock = v ?: -1.0)) }
+                    BatbloomApp.instance.appScope.launch { Meds.setStock(ctx, m.id, v ?: -1.0) }
                     stockDialog = false
                 }) { Text("Save") }
             },
@@ -204,8 +200,8 @@ private fun DayDosesDialog(m: MedEntity, day: LocalDate, logs: List<com.malluway
     val zone = ZoneId.systemDefault()
     val schedule by BatbloomApp.instance.prefs.schedule.collectAsState()
     val logged = com.malluwayne.batbloom.meds.MedHistory.entries(listOf(m), logs, emptyList(), schedule, zone).filter { it.day == day }
-    val loggedSlots = logs.mapNotNull { it.slot }.toSet()
-    val open = MedSchedule.dosesOn(listOf(m), day).filter { it.slot !in loggedSlots }
+    val doseLogs = com.malluwayne.batbloom.meds.DoseLogs(logs)
+    val open = MedSchedule.dosesOn(listOf(m), day).filter { doseLogs.of(it) == null }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(DateTimeFormatter.ofPattern("EEEE, d MMMM").format(day)) },

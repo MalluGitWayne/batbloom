@@ -29,7 +29,7 @@ object MedListPdf {
 
     fun rows(meds: List<MedEntity>, course: DoseSchedule, today: LocalDate): List<Row> = buildList {
         val day = course.dayNumber(today)
-        if (day in 1..course.courseDays) {
+        if (course.on && day in 1..course.courseDays) {
             val (am, pm) = course.dosesOnDay(day)
             add(
                 Row(

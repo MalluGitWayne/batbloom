@@ -96,11 +96,10 @@ class MedScheduleTest {
 
     @Test fun stockDays() {
         val m = med("Daily", stock = 30.0) // 3 a day
-        assertEquals(10, MedSchedule.daysOfStock(m, start))
-        assertNull(MedSchedule.daysOfStock(med("Daily"), start))
+        assertEquals(10, MedSchedule.supply(m, start)?.days)
         // 10 days from the start: covers the start day through day 10
-        assertEquals(start.plusDays(9), MedSchedule.runsOutOn(m, start))
-        assertNull(MedSchedule.runsOutOn(med("Daily"), start))
+        assertEquals(start.plusDays(9), MedSchedule.supply(m, start)?.until)
+        assertNull(MedSchedule.supply(med("Daily"), start)) // not counted
     }
 
     @Test fun backupKeepsMeds() {

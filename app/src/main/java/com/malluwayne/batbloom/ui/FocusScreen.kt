@@ -176,7 +176,7 @@ private fun SetupView() {
         Spacer(Modifier.height(24.dp))
 
         // Mode, then the length
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
             ModeTab("Timer", !pomodoro && !stopwatch) { prefs.setPomodoro(false); prefs.setStopwatch(false) }
             ModeTab("Pomodoro", pomodoro) { prefs.setPomodoro(true) }
             ModeTab("Stopwatch", stopwatch) { prefs.setStopwatch(true) }

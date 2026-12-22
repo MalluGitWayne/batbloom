@@ -125,7 +125,8 @@ object SelfUpdate {
 
     fun canInstall(context: Context) = context.packageManager.canRequestPackageInstalls()
 
-    fun openInstallPermission(context: Context) = context.startActivity(
+    fun openInstallPermission(context: Context) = com.malluwayne.batbloom.ui.openSystemScreen(
+        context,
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, ("package:${context.packageName}").toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )

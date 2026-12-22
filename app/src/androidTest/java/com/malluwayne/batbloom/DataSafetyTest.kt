@@ -1,0 +1,129 @@
+package com.malluwayne.batbloom
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.platform.app.InstrumentationRegistry
+import com.malluwayne.batbloom.data.AppDatabase
+import com.malluwayne.batbloom.data.Backup
+import com.malluwayne.batbloom.data.BadgeEntity
+import com.malluwayne.batbloom.data.DoseLogEntity
+import com.malluwayne.batbloom.data.MIGRATION_1_2
+import com.malluwayne.batbloom.data.MIGRATION_2_3
+import com.malluwayne.batbloom.data.MedEntity
+import com.malluwayne.batbloom.data.MedLogEntity
+import com.malluwayne.batbloom.data.Prefs
+import com.malluwayne.batbloom.data.SessionEntity
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Your data survives an update from an old version, and a restore. Uses its own database and settings files. */
+class DataSafetyTest {
+    /** Up to 1.46 one course and quit day were built in and saved only if edited: an update must not lose them. */
+    @Test fun anUpdatedInstallKeepsTheBuiltInPlanAndANewOneStartsWithNone() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val sp = base.getSharedPreferences("test_settle", Context.MODE_PRIVATE)
+        fun settled(existing: Boolean, before: SharedPreferences.Editor.() -> Unit = {}): Map<String, *> {
+            sp.edit().clear().apply(before).commit()
+            Prefs.settleCourse(sp, existing)
+            return sp.all
+        }
+        try {
+            assertEquals(mapOf("course_on" to true, "course_start" to "2026-11-21", "quit_date" to "2026-11-28"), settled(true))
+            // What was edited stays, a cleared quit day (saved as "") included.
+            assertEquals(
+                mapOf("course_on" to true, "course_start" to "2026-12-01", "quit_date" to ""),
+                settled(true) { putString("course_start", "2026-12-01"); putString("quit_date", "") },
+            )
+            assertEquals(mapOf("course_on" to false), settled(false))
+            // Decided once: the next start, when the database exists, changes nothing.
+            Prefs.settleCourse(sp, existing = true)
+            assertEquals(mapOf("course_on" to false), sp.all)
+        } finally {
+            sp.edit().clear().commit()
+        }
+    }
+
+    private val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun updatingFromVersion2KeepsEverything() = runBlocking {
+        val name = "migration-test.db"
+        ctx.deleteDatabase(name)
+        ctx.getDatabasePath(name).parentFile!!.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name), null).use { d ->
+            // The tables as schemas/2.json has them.
+            d.execSQL("CREATE TABLE `sessions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startedAt` INTEGER NOT NULL, `plannedMinutes` INTEGER NOT NULL, `endedAt` INTEGER, `status` TEXT NOT NULL, `tag` TEXT NOT NULL, `subject` TEXT, `plantId` TEXT NOT NULL, `coins` INTEGER NOT NULL, `failReason` TEXT, `cravingIntensity` INTEGER, `cravingTrigger` TEXT, `round` INTEGER)")
+            d.execSQL("CREATE TABLE `unlocks` (`plantId` TEXT NOT NULL, `cost` INTEGER NOT NULL, `unlockedAt` INTEGER NOT NULL, PRIMARY KEY(`plantId`))")
+            d.execSQL("CREATE TABLE `allowed_apps` (`packageName` TEXT NOT NULL, PRIMARY KEY(`packageName`))")
+            d.execSQL("CREATE TABLE `dose_log` (`key` TEXT NOT NULL, `day` INTEGER NOT NULL, `mg` REAL NOT NULL, `tablets` REAL NOT NULL, `status` TEXT NOT NULL, `actedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+            d.execSQL("CREATE TABLE `slips` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `at` INTEGER NOT NULL, `count` INTEGER NOT NULL, `note` TEXT)")
+            d.execSQL("CREATE TABLE `side_effects` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `at` INTEGER NOT NULL, `kind` TEXT NOT NULL, `severity` INTEGER NOT NULL, `note` TEXT)")
+            d.execSQL("CREATE TABLE `badges` (`id` TEXT NOT NULL, `earnedAt` INTEGER NOT NULL, `coins` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            d.execSQL("INSERT INTO sessions VALUES (7, 1000, 50, 2000, 'DONE', 'FMGE', 'Anatomy', 'moonflower', 30, NULL, NULL, NULL, 2)")
+            d.execSQL("INSERT INTO dose_log VALUES ('2026-01-01-AM', 1, 0.5, 1, 'TAKEN', 3000)")
+            d.execSQL("INSERT INTO badges VALUES ('first_bloom', 4000, 50)")
+            d.version = 2
+        }
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        try {
+            val s = db.backup().sessions().single()
+            assertEquals(listOf(7L, 1000L, 50, "DONE", "Anatomy", 2), listOf(s.id, s.startedAt, s.plannedMinutes, s.status, s.subject, s.round))
+            assertEquals("2026-01-01-AM", db.backup().doses().single().key)
+            assertEquals(4000L, db.backup().badges().single().earnedAt)
+            assertTrue(db.backup().meds().isEmpty())
+        } finally {
+            db.close(); ctx.deleteDatabase(name)
+        }
+    }
+
+    private fun memoryDb() = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+
+    private val med = MedEntity(id = 3, name = "Test", form = "Tablet", startDate = "2026-01-01", stock = 12.5)
+
+    private suspend fun fill(db: AppDatabase) = db.backup().run {
+        putSessions(listOf(SessionEntity(id = 7, startedAt = 1000, plannedMinutes = 50, tag = "FMGE", plantId = "moonflower", status = "DONE")))
+        putDoses(listOf(DoseLogEntity("2026-01-01-AM", 1, 0.5, 1.0, "TAKEN", 3000)))
+        putBadges(listOf(BadgeEntity("first_bloom", 4000)))
+        putMeds(listOf(med)); putMedLogs(listOf(MedLogEntity(9, 3, "2026-01-01T08:00", "TAKEN", 1.0, 5000)))
+    }
+
+    @Test fun restoreReplacesTheDataAndSettings() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val from = memoryDb(); val to = memoryDb()
+        try {
+            fill(from)
+            c.getSharedPreferences(Backup.PREFS_FILE, 0).edit().clear().putInt("minutes", 45).commit()
+            val file = Backup.toJson(Backup.collect(c, from))
+            // The phone being restored to holds other data, which must go.
+            to.backup().putMeds(listOf(med.copy(id = 99, name = "Old")))
+            c.getSharedPreferences(Backup.PREFS_FILE, 0).edit().clear().putInt("minutes", 10).putString("old", "x").commit()
+            Backup.restore(c, to, Backup.fromJson(file))
+            assertEquals(listOf(med), to.backup().meds())
+            assertEquals(from.backup().sessions(), to.backup().sessions())
+            assertEquals(from.backup().medLogs(), to.backup().medLogs())
+            assertEquals(from.backup().doses(), to.backup().doses())
+            assertEquals(mapOf("minutes" to 45), c.getSharedPreferences(Backup.PREFS_FILE, 0).all)
+        } finally {
+            from.close(); to.close()
+        }
+    }
+
+    @Test fun aRestoreThatFailsHalfwayLeavesTheOldData() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val db = memoryDb()
+        try {
+            fill(db)
+            val good = Backup.collect(c, db)
+            // Two medications with one id: the insert fails after everything was cleared.
+            val bad = good.copy(sessions = emptyList(), meds = listOf(med, med))
+            assertTrue(runCatching { Backup.restore(c, db, bad) }.isFailure)
+            assertEquals(listOf(med), db.backup().meds())
+            assertEquals(1, db.backup().sessions().size)
+        } finally {
+            db.close()
+        }
+    }
+}

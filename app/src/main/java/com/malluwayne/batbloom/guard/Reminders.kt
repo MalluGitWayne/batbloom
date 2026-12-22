@@ -68,10 +68,7 @@ object Reminders {
 
     /** At [at] on the dot when the phone allows exact alarms; an inexact one could come hours late. */
     private fun setAt(c: Context, at: ZonedDateTime, pi: PendingIntent) {
-        val am = c.getSystemService(AlarmManager::class.java)
-        val ms = at.toInstant().toEpochMilli()
-        if (com.malluwayne.batbloom.quit.DoseAlarms.canExact(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
+        com.malluwayne.batbloom.ExactAlarms.set(c, at.toInstant().toEpochMilli(), pi)
     }
 
     /**
@@ -120,17 +117,22 @@ object Reminders {
         val am = c.getSystemService(AlarmManager::class.java)
         val pi = pi(c, ACTION_MILESTONE, 204)
         val start = app(c).prefs.quitStart(ZoneId.systemDefault())
-        if (start == null || !app(c).prefs.quitTab.value) { am.cancel(pi); return }
+        val sp = c.getSharedPreferences("milestones", Context.MODE_PRIVATE)
+        if (start == null || !app(c).prefs.quitTab.value) { am.cancel(pi); sp.edit { clear() }; return }
+        // The alarm set for this same quit time should have gone off by now, but didn't (the phone was off, or the app
+        // was force-stopped): say it now. Milestones that had passed before one was ever waited for stay quiet.
+        val startMs = start.toInstant().toEpochMilli()
+        if (sp.getLong("start", -1) == startMs && sp.getLong("due", Long.MAX_VALUE) <= System.currentTimeMillis()) notifyMilestone(c)
         val since = java.time.Duration.between(start, ZonedDateTime.now())
         val next = com.malluwayne.batbloom.quit.Milestones.next(since)
-        if (next == null) { am.cancel(pi); return }
+        if (next == null) { am.cancel(pi); sp.edit { clear() }; return }
         val at = start.plus(next.after).toInstant().toEpochMilli()
-        if (com.malluwayne.batbloom.quit.DoseAlarms.canExact(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        sp.edit { putLong("start", startMs).putLong("due", at) }
+        com.malluwayne.batbloom.ExactAlarms.set(c, at, pi)
     }
 
     /** Tells you about the milestone just reached (the latest one, if the phone was off for a while). */
-    fun notifyMilestone(c: Context) {
+    @Synchronized fun notifyMilestone(c: Context) {
         val quit = app(c).prefs.quitDate.value ?: return
         val start = app(c).prefs.quitStart(ZoneId.systemDefault()) ?: return
         val since = java.time.Duration.between(start, ZonedDateTime.now())
@@ -206,9 +208,9 @@ suspend fun Reminders.notifyWeekly(c: Context) {
     if (prefs.medsTab.value) {
         val meds = app.db.meds().allNow()
         val doses = week.flatMap { com.malluwayne.batbloom.meds.MedSchedule.dosesOn(meds, it) }.filter { !it.at.isAfter(now) }
-        val logs = if (doses.isEmpty()) emptyList() else app.db.meds().logsForSlots(doses.map { it.slot }.distinct())
+        val logs = com.malluwayne.batbloom.meds.Meds.logsOn(c, week.first(), week.last())
         due += doses.size
-        taken += doses.count { d -> logs.any { it.medId == d.med.id && it.slot == d.slot && it.status == com.malluwayne.batbloom.data.DoseStatus.TAKEN } }
+        taken += doses.count { logs.taken(it) }
     }
     if (prefs.medsTab.value || prefs.quitTab.value) {
         val s = prefs.schedule.value

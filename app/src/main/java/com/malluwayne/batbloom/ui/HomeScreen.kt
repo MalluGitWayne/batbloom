@@ -120,7 +120,10 @@ fun HomeScreen(modifier: Modifier) {
                             ).joinToString(" \u00B7 "),
                             color = Muted, fontSize = 13.sp,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                        // Wraps with large text, rather than squeezing the second button.
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 10.dp),
+                        ) {
                             val focus = TabAccent.Focus.color()
                             Button(
                                 { Nav.tab.value = TabIds.FOCUS },
@@ -156,9 +159,9 @@ fun HomeScreen(modifier: Modifier) {
                 val courseLogs by app.repo.doses.collectAsState(emptyList())
                 data class Due(val name: String, val detail: String, val at: java.time.LocalDateTime, val done: Boolean)
                 val all = remember(meds, logs, schedule, courseLogs, today) {
-                    val logged = logs.filter { it.slot != null }.map { it.medId to it.slot }.toSet()
+                    val logged = com.malluwayne.batbloom.meds.DoseLogs(logs)
                     val cKeys = courseLogs.map { it.key }.toSet()
-                    MedSchedule.dosesOn(meds, today).map { Due(it.med.name, MedSchedule.qtyLabel(it.med, it.qty), it.at, (it.med.id to it.slot) in logged) } +
+                    MedSchedule.dosesOn(meds, today).map { Due(it.med.name, MedSchedule.qtyLabel(it.med, it.qty), it.at, logged.of(it) != null) } +
                         schedule.slotsOn(today).map { Due("Varenicline", Doses.formatMg(it.mg), schedule.timeOf(it, zone).toLocalDateTime(), it.key in cKeys) }
                 }.sortedBy { it.at }
                 if (all.isNotEmpty()) {

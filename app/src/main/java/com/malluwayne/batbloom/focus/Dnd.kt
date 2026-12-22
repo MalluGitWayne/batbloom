@@ -37,17 +37,31 @@ object Dnd {
                 putBoolean("active", true)
                 putInt("filter", filter)
                 putInt("cats", p.priorityCategories); putInt("calls", p.priorityCallSenders); putInt("msgs", p.priorityMessageSenders)
+                if (android.os.Build.VERSION.SDK_INT >= 28) putInt("effects", p.suppressedVisualEffects)
+                if (android.os.Build.VERSION.SDK_INT >= 30) putInt("conversations", p.priorityConversationSenders)
             }
             // Keep the user's own exceptions, and always let reminders and alarms through.
             // (Before Android 9, alarms always get through Priority mode, so the flag isn't needed there.)
             val alarms = if (android.os.Build.VERSION.SDK_INT >= 28) NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS else 0
             val cats = p.priorityCategories or NotificationManager.Policy.PRIORITY_CATEGORY_REMINDERS or alarms
-            nm.notificationPolicy = NotificationManager.Policy(cats, p.priorityCallSenders, p.priorityMessageSenders)
+            nm.notificationPolicy = policy(sp, p, cats, p.priorityCallSenders, p.priorityMessageSenders)
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         }.onFailure {
             android.util.Log.w("Batbloom", "Couldn't turn on Do Not Disturb", it)
             sp.edit { putBoolean("active", false) }
         }
+    }
+
+    /**
+     * A policy that also keeps what silenced notifications may show (Android 9+) and which conversations come through
+     * (Android 11+): the short constructor would reset both. [now] fills in for a session begun before they were saved.
+     */
+    private fun policy(sp: android.content.SharedPreferences, now: NotificationManager.Policy, cats: Int, calls: Int, msgs: Int) = when {
+        android.os.Build.VERSION.SDK_INT >= 30 -> NotificationManager.Policy(
+            cats, calls, msgs, sp.getInt("effects", now.suppressedVisualEffects), sp.getInt("conversations", now.priorityConversationSenders),
+        )
+        android.os.Build.VERSION.SDK_INT >= 28 -> NotificationManager.Policy(cats, calls, msgs, sp.getInt("effects", now.suppressedVisualEffects))
+        else -> NotificationManager.Policy(cats, calls, msgs)
     }
 
     /** At the end of a session (or on app start after a crash). Only undoes what Batbloom itself turned on. */
@@ -56,7 +70,7 @@ object Dnd {
         if (!sp.getBoolean("active", false)) return
         if (hasAccess(c)) runCatching {
             val nm = nm(c)
-            nm.notificationPolicy = NotificationManager.Policy(sp.getInt("cats", 0), sp.getInt("calls", 0), sp.getInt("msgs", 0))
+            nm.notificationPolicy = policy(sp, nm.notificationPolicy, sp.getInt("cats", 0), sp.getInt("calls", 0), sp.getInt("msgs", 0))
             // If the user changed DND themselves during the session, keep their choice.
             if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
                 nm.setInterruptionFilter(sp.getInt("filter", NotificationManager.INTERRUPTION_FILTER_ALL))

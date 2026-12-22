@@ -1,0 +1,154 @@
+package com.malluwayne.batbloom
+
+import com.malluwayne.batbloom.data.DoseStatus
+import com.malluwayne.batbloom.data.MedEntity
+import com.malluwayne.batbloom.data.MedLogEntity
+import com.malluwayne.batbloom.meds.DoseLogs
+import com.malluwayne.batbloom.meds.LoggedSlots
+import com.malluwayne.batbloom.meds.MedHistory
+import com.malluwayne.batbloom.meds.MedSchedule
+import com.malluwayne.batbloom.quit.DoseSchedule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Bugs found and fixed in the December 2026 review. */
+class ReviewFixesTest {
+    private val zone = ZoneId.of("Asia/Kolkata")
+    private val start = LocalDate.of(2026, 11, 23) // a Monday
+    private val noCourse = DoseSchedule(start = LocalDate.of(2020, 1, 1), courseDays = 1)
+
+    private fun med(freq: String, times: String = "08:00*1", interval: Int = 2, stock: Double = -1.0, from: LocalDate = start) =
+        MedEntity(id = 1, name = "Test", form = "Tablet", frequency = freq, times = times, intervalDays = interval, startDate = from.toString(), stock = stock)
+
+    private fun taken(day: LocalDate, hour: Int, slotHour: Int) = MedLogEntity(
+        0, 1, "${day}T%02d:00".format(slotHour), DoseStatus.TAKEN, 1.0, day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
+    )
+
+    @Test fun stockOfAFortnightlyDoseIsCounted() {
+        // One tablet every 14 days, 2 left, asked the day after a dose: two more doses are covered, so it's known.
+        val s = MedSchedule.supply(med("Interval", interval = 14, stock = 2.0), start.plusDays(1))!!
+        assertEquals(start.plusDays(41) to 2, s.until to s.doses) // doses on days 14 and 28; the one on day 42 isn't
+        assertFalse(s.low)
+    }
+
+    @Test fun stockOfATaperLastsUntilTheDoseItCannotCover() {
+        // 4 a day for 7 days, then 1 a day for 21: 28 + 21 = 49 tablets cover the whole course.
+        val m = med("Taper", times = "1-7=08:00*4|8-28=08:00*1", stock = 49.0)
+        val s = MedSchedule.supply(m, start)!!
+        assertEquals(start.plusDays(27), s.until)
+        assertTrue(s.enough && !s.low)
+        assertEquals("49 left · enough for the whole course", MedSchedule.supplyText(m, s))
+        assertEquals(start.plusDays(26), MedSchedule.supply(m.copy(stock = 48.0), start)!!.until)
+    }
+
+    @Test fun stockOfAnEveryThirdDayDose() {
+        // One tablet every 3 days, 2 left: doses on day 1 and day 4, the next one (day 7) isn't covered.
+        val m = med("Interval", interval = 3, stock = 2.0)
+        assertEquals(start.plusDays(5), MedSchedule.supply(m, start)!!.until)
+    }
+
+    @Test fun todaysLoggedDoseIsNotCountedAgain() {
+        val m = med("Daily", stock = 3.0)
+        val logs = DoseLogs(listOf(taken(start, 8, 8)))
+        assertEquals(start.plusDays(2), MedSchedule.supply(m, start)!!.until) // today's still to come: today and two more
+        val after = MedSchedule.supply(m, start, logs)!!
+        assertEquals(start.plusDays(3) to 3, after.until to after.days) // today's already came off
+        assertTrue(after.low)
+        assertFalse(MedSchedule.supply(m.copy(stock = 4.0), start, logs)!!.low)
+    }
+
+    @Test fun warnsInTimeForAWeeklyDose() {
+        val weekly = med("Interval", interval = 7)
+        val logs = DoseLogs(listOf(taken(start, 8, 8)))
+        assertFalse(MedSchedule.supply(weekly.copy(stock = 2.0), start, logs)!!.low)
+        assertTrue(MedSchedule.supply(weekly.copy(stock = 1.0), start, logs)!!.low)
+        val none = weekly.copy(stock = 0.0)
+        assertTrue(MedSchedule.supply(none, start, logs)!!.low)
+        assertEquals("0 left · not enough for the next dose", MedSchedule.supplyText(none, MedSchedule.supply(none, start, logs)))
+        // As needed, archived, or enough for years: nothing to say.
+        assertNull(MedSchedule.supply(med("AsNeeded", stock = 5.0), start))
+        assertNull(MedSchedule.supply(med("Daily", stock = 5.0).copy(archived = true), start))
+        assertNull(MedSchedule.supply(med("Daily", stock = 99999.0), start))
+    }
+
+    @Test fun anEarlyDoseDoesNotHideAMissedOne() {
+        // Yesterday's dose was missed; today's 8 PM dose was taken early, at noon. At 1 PM: one due, none of it taken.
+        val today = start.plusDays(1)
+        val m = med("Daily", times = "20:00*1")
+        val entries = MedHistory.entries(listOf(m), listOf(taken(today, 12, 20)), emptyList(), noCourse, zone)
+        assertEquals(0 to 1, MedHistory.adherence(listOf(m), noCourse, entries, start, today.atTime(13, 0), zone))
+    }
+
+    @Test fun widgetOnlySaysAllTakenWhenTheyWere() {
+        fun t(taken: Int, due: Int, vararg missed: String) = com.malluwayne.batbloom.widget.MedsWidget.restText(taken, due, missed.toList())
+        assertEquals("All taken ✓", t(2, 2))
+        assertEquals("All logged", t(1, 2)) // one skipped
+        assertEquals("Not logged: Varenicline", t(1, 2, "Varenicline")) // too late to take, never logged
+        assertEquals("Nothing due today", t(0, 0))
+    }
+
+    @Test fun aSlipShowsOnTheSmokeFreeCalendar() {
+        val quit = LocalDate.of(2026, 11, 3)
+        val today = LocalDate.of(2026, 11, 10)
+        fun ms(day: Int, h: Int, s: Int = 0) = LocalDate.of(2026, 11, day).atTime(h, 0, s).atZone(zone).toInstant().toEpochMilli()
+        fun cal(vararg slips: Long) = com.malluwayne.batbloom.widget.Calendars
+            .smokeFree(quit, today, zone, 10, 20, 340.0, quit.atTime(9, 0).atZone(zone), slips.toList())
+        assertEquals((3..10).toSet(), cal().level.keys)
+        assertEquals(listOf("8", "8"), cal().figures.take(2).map { it.first })
+        // Two slips on the 7th: one day ringed, and three clean days since.
+        val c = cal(ms(7, 15), ms(7, 20))
+        assertEquals(setOf(7), c.slips)
+        assertEquals((3..10).toSet() - 7, c.level.keys)
+        assertEquals(listOf("7", "3"), c.figures.take(2).map { it.first })
+        assertEquals("0", cal(ms(10, 8)).figures[1].first) // slipped today
+        // Before quitting, or the one "Restart from now" logs in the minute the new quit time starts: not counted.
+        assertEquals(cal(), cal(ms(1, 12), ms(3, 9, 30)))
+    }
+
+    @Test fun failedBackupsAreToldAboutWeekly() {
+        val b = com.malluwayne.batbloom.data.AutoBackup
+        val day = 24 * 3600_000L
+        assertTrue(b.shouldTell(0, 5 * day))
+        assertFalse(b.shouldTell(5 * day, 6 * day)) // tried again every day, said once
+        assertTrue(b.shouldTell(5 * day, 12 * day))
+        // Unfinished files never count as backups, and are the only ones swept up.
+        val ok = b.fileName(start)
+        assertEquals(listOf("$ok.tmp", "$ok.tmp.json"), b.leftovers(listOf(ok, "$ok.tmp", "$ok.tmp.json", "notes.json.tmp")))
+        assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
+    }
+
+    private fun slot(h: Int, m: Int = 0, day: LocalDate = start) = 1L to "${day}T%02d:%02d".format(h, m)
+
+    @Test fun logsSurviveATimeChange() {
+        fun match(times: String, vararg logged: Pair<Long, String>) = MedSchedule.dosesOn(listOf(med("Daily", times)), start)
+            .associate { it.time.toString() to LoggedSlots(logged.toList()).of(it)?.takeLast(5) }
+        // Moved by half an hour: the old log still counts. Other medications' logs and other days' never do.
+        assertEquals(mapOf("08:30" to "08:00"), match("08:30*1", slot(8)))
+        assertEquals(mapOf("08:30" to null), match("08:30*1", 2L to slot(8).second, slot(8, day = start.plusDays(1))))
+        // Both times moved, only the evening one logged: it stands for the evening dose, not the missed morning one.
+        assertEquals(mapOf("09:00" to null, "21:00" to "20:00"), match("09:00*1;21:00*1", slot(20)))
+        assertEquals(mapOf("09:00" to "08:00", "21:00" to "20:00"), match("09:00*1;21:00*1", slot(20), slot(8)))
+        // A dose added beside the logged one is still open; a removed dose's log is spare.
+        assertEquals(mapOf("08:00" to "08:00", "20:00" to null), match("08:00*1;20:00*1", slot(8)))
+        assertEquals(mapOf("08:00" to "08:00"), match("08:00*1", slot(8), slot(20)))
+        // A streak isn't lost by editing the time.
+        val days = (0L..4L).map { start.plusDays(it) }
+        assertEquals(5, com.malluwayne.batbloom.quit.Badges.bestMedStreak(listOf(med("Daily", "09:00*1")), days.map { slot(8, day = it) }.toSet(), days.last(), start))
+    }
+
+    @Test fun aMedicationStartingInThreeMonthsHasANextTime() {
+        val late = med("Daily", from = start.plusDays(90))
+        assertEquals(start.plusDays(90).atTime(8, 0), MedSchedule.nextTime(listOf(late), start.atTime(9, 0)))
+        // The soonest of several, the exact minute itself not included; a gap in a taper is looked past; none when over.
+        assertEquals(start.plusDays(1).atTime(8, 0), MedSchedule.nextTime(listOf(late, med("Daily")), start.atTime(8, 0)))
+        val gap = med("Taper", times = "1-2=08:00*1|100-101=09:00*1")
+        assertEquals(start.plusDays(99).atTime(9, 0), MedSchedule.nextTime(listOf(gap), start.plusDays(3).atTime(9, 0)))
+        assertNull(MedSchedule.nextTime(listOf(gap), start.plusDays(101).atTime(9, 0)))
+        assertEquals(start.plusDays(30).atTime(8, 0), MedSchedule.nextTime(listOf(med("Interval", interval = 30)), start.atTime(8, 0)))
+    }
+}

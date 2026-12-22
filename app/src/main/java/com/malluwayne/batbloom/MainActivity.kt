@@ -11,6 +11,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -65,6 +67,10 @@ class MainActivity : ComponentActivity() {
         Updates.load(this)
         lifecycleScope.launch { Updates.dailyCheck(this@MainActivity) }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.malluwayne.batbloom.data.AutoBackup.runIfDue(this@MainActivity) }
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.malluwayne.batbloom.quit.DoseAlarms.remindMissed(applicationContext)
+            com.malluwayne.batbloom.meds.MedAlarms.remindMissed(applicationContext)
+        }
         // Closed mid-session and reopened within a few minutes: the session carries on.
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.malluwayne.batbloom.focus.LiveSessions.settle(this@MainActivity, canResume = true) }
         // Only a fresh launch acts on its intent. When Android rebuilds the activity (after the app was closed in
@@ -86,18 +92,21 @@ class MainActivity : ComponentActivity() {
         when (intent.action) { ACTION_FOCUS -> "focus"; ACTION_BREATHE -> "breathe"; ACTION_MEDS -> "dose"; else -> null }
             ?.let { androidx.core.content.pm.ShortcutManagerCompat.reportShortcutUsed(this, it) }
         when (intent.action) {
-            ACTION_FOCUS -> Starter.fromPrefs(this)
+            // Another app can send this too (launchers must be able to open the activity), so starting a session
+            // takes Batbloom's own mark; without it only the Focus tab opens.
+            ACTION_FOCUS -> if (LaunchMark.isOurs(this, intent)) Starter.fromPrefs(this)
             ACTION_QUIT -> Nav.tab.value = 2
             ACTION_OPEN -> Nav.tab.value = Tab.Home.ordinal
             ACTION_STATS -> { Nav.tab.value = 1; Nav.garden.value = 1 }
             ACTION_AWARDS -> { Nav.tab.value = 1; Nav.garden.value = 2 }
             ACTION_MEDS -> Nav.tab.value = 3
             ACTION_BREATHE -> { Nav.tab.value = Tab.Quit.ordinal; Nav.breathe.value = true }
+            ACTION_SETTINGS -> Nav.tab.value = Tab.Settings.ordinal
             ACTION_OPEN_FOCUS -> Nav.tab.value = Tab.Focus.ordinal
             ACTION_FMGE -> {
                 val p = BatbloomApp.instance.prefs
                 p.setTag(Tags.FMGE)
-                intent.getStringExtra(EXTRA_SUBJECT)?.let { p.setSubject(it) }
+                intent.getStringExtra(EXTRA_SUBJECT)?.takeIf { it in Tags.fmgeSubjects }?.let { p.setSubject(it) }
                 Nav.tab.value = 0
             }
         }
@@ -115,9 +124,26 @@ class MainActivity : ComponentActivity() {
         const val ACTION_MEDS = "batbloom.MEDS"
         const val ACTION_BREATHE = "batbloom.BREATHE"
         const val ACTION_OPEN_FOCUS = "batbloom.OPEN_FOCUS"
+        const val ACTION_SETTINGS = "batbloom.SETTINGS"
         const val EXTRA_SUBJECT = "subject"
         private const val HANDLED = "batbloom.handled"
     }
+}
+
+/**
+ * A random value, made once per install, that Batbloom's own shortcut, widget and tile carry when they ask to start a
+ * session. Kept out of the settings file, so it isn't in backups.
+ */
+object LaunchMark {
+    private const val EXTRA = "batbloom.mark"
+
+    @Synchronized private fun mark(c: Context): String {
+        val sp = c.getSharedPreferences("launch", Context.MODE_PRIVATE)
+        return sp.getString("mark", null) ?: java.util.UUID.randomUUID().toString().also { sp.edit(commit = true) { putString("mark", it) } }
+    }
+
+    fun add(c: Context, i: Intent): Intent = if (i.action == MainActivity.ACTION_FOCUS) i.putExtra(EXTRA, mark(c)) else i
+    fun isOurs(c: Context, i: Intent): Boolean = i.getStringExtra(EXTRA) == mark(c)
 }
 
 /** Starts sessions from the saved choices (Focus button, widget). */
@@ -226,7 +252,8 @@ private fun AppRoot() {
             }
         },
     ) { pad ->
-        val m = Modifier.padding(pad)
+        // The keyboard covers the tab bar, so only what sticks out above it is added.
+        val m = Modifier.padding(pad).consumeWindowInsets(pad).imePadding()
         androidx.compose.animation.Crossfade(tab.coerceIn(0, Tab.entries.size - 1), animationSpec = androidx.compose.animation.core.tween(260), label = "tab") { t ->
             val shown = Tab.entries[t]
             com.malluwayne.batbloom.ui.TabTheme(shown.accent) {
@@ -257,7 +284,7 @@ private fun NotificationAsk() {
     // 2. Reminders that already exist (a restored backup, a quit plan set before this version) need permission too.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         val app = BatbloomApp.instance
-        // Only things the user set up themselves: a fresh install has a default quit plan, which doesn't count.
+        // Only things the user set up themselves: an older version came with a quit plan, which doesn't count.
         val has = app.prefs.smokingSetupDone.value ||
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.db.meds().allNow().any { !it.archived } }
         if (has) Nav.wantNotifications(ctx)

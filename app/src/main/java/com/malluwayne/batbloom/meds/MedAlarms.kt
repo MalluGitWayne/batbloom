@@ -1,7 +1,6 @@
 package com.malluwayne.batbloom.meds
 
 import androidx.core.content.edit
-import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +10,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.ExactAlarms
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.data.DoseStatus
@@ -28,20 +28,45 @@ object Meds {
     private fun app(context: Context) = context.applicationContext as BatbloomApp
     private fun dao(context: Context) = app(context).db.meds()
 
-    suspend fun save(context: Context, m: MedEntity): Long {
-        val id = if (m.id == 0L) dao(context).insert(m) else { dao(context).update(m); m.id }
+    /**
+     * Adds or updates a medication. The supply of one that exists is only written with [setStock]: [m] was read when
+     * the editor opened, and doses logged since (from a reminder or the widget) have already come off it.
+     */
+    suspend fun save(context: Context, m: MedEntity, setStock: Boolean = false): Long {
+        var old: MedEntity? = null
+        val id = logLock.withLock {
+            if (m.id == 0L) return@withLock dao(context).insert(m)
+            old = dao(context).get(m.id)
+            dao(context).update(if (setStock) m else m.copy(stock = old?.stock ?: m.stock))
+            m.id
+        }
+        // A reminder still showing for a time that's no longer in the schedule can't log anything: take it away.
+        clearOldReminders(context, old)
         MedAlarms.scheduleNext(context)
         return id
     }
 
+    private suspend fun clearOldReminders(context: Context, old: MedEntity?) {
+        val today = java.time.LocalDate.now()
+        MedSchedule.dosesOn(listOfNotNull(old), today.minusDays(1)).plus(MedSchedule.dosesOn(listOfNotNull(old), today)).forEach { MedAlarms.clearIfDone(context, it.at) }
+    }
+
+    /** Sets how many are left (negative: don't count them), and nothing else. */
+    suspend fun setStock(context: Context, id: Long, stock: Double) = logLock.withLock { dao(context).setStock(id, stock) }
+
     suspend fun delete(context: Context, id: Long) {
-        dao(context).logIdsFor(id).forEach { StockShort.take(context, "m$it") }
-        dao(context).deleteLogsFor(id); dao(context).delete(id)
+        val old = dao(context).get(id)
+        logLock.withLock {
+            dao(context).logIdsFor(id).forEach { StockShort.take(context, "m$it") }
+            dao(context).deleteLogsFor(id); dao(context).delete(id)
+        }
+        clearOldReminders(context, old)
         MedAlarms.scheduleNext(context)
     }
 
     suspend fun setArchived(context: Context, m: MedEntity, archived: Boolean) {
-        dao(context).update(m.copy(archived = archived))
+        logLock.withLock { dao(context).setArchived(m.id, archived) }
+        clearOldReminders(context, m)
         MedAlarms.scheduleNext(context)
     }
 
@@ -68,11 +93,11 @@ object Meds {
         adjustStock(context, medId, (qty - StockShort.take(context, "m$logId")).coerceAtLeast(0.0))
     }
 
-    /** Once a day per medication, when about 3 days or less are left. */
-    private fun warnLowStock(context: Context, m: MedEntity) {
+    /** Once a day per medication, when it's nearly out ([MedSchedule.Supply.low]). */
+    private suspend fun warnLowStock(context: Context, m: MedEntity) {
         val today = java.time.LocalDate.now()
-        val days = MedSchedule.daysOfStock(m, today) ?: return
-        if (days > 3) return
+        val supply = MedSchedule.supply(m, today, logsOn(context, today)) ?: return
+        if (!supply.low) return
         val sp = context.getSharedPreferences("med_alerts", Context.MODE_PRIVATE)
         if (sp.getString("low_${m.id}", "") == today.toString()) return
         sp.edit { putString("low_${m.id}", today.toString()) }
@@ -83,7 +108,7 @@ object Meds {
         val n = NotificationCompat.Builder(context, MedAlarms.CH_MEDS)
             .setSmallIcon(R.drawable.ic_stat_bloom)
             .setContentTitle("Running low on ${m.name}")
-            .setContentText("${MedSchedule.fmtQty(m.stock)} left, enough until ${DateTimeFormatter.ofPattern("EEE d MMM").format(MedSchedule.runsOutOn(m, today))}. Time to refill.")
+            .setContentText("${MedSchedule.supplyText(m, supply)}. Time to refill.")
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()
@@ -93,18 +118,25 @@ object Meds {
     /** One log change at a time, for medications and varenicline alike. */
     val logLock = kotlinx.coroutines.sync.Mutex()
 
-    /** Logs a scheduled dose as Taken or Skipped (replacing what was logged before). */
+    /** Logs a scheduled dose as Taken or Skipped (replacing what was logged before). Returns the log entry's id. */
     suspend fun mark(context: Context, dose: MedDose, status: String, at: Long = System.currentTimeMillis()) = logLock.withLock { markLocked(context, dose, status, at) }
 
-    private suspend fun markLocked(context: Context, dose: MedDose, status: String, at: Long) {
-        val before = dao(context).logFor(dose.med.id, dose.slot)
+    private suspend fun markLocked(context: Context, dose: MedDose, status: String, at: Long): Long {
+        // Also a log from before the time was edited: it moves to the dose's new time instead of being logged twice.
+        val before = logsOn(context, dose.date).of(dose)
         val logId = dao(context).log(MedLogEntity(before?.id ?: 0, dose.med.id, dose.slot, status, dose.qty, at))
         val wasTaken = before?.status == DoseStatus.TAKEN
         val isTaken = status == DoseStatus.TAKEN
         if (isTaken && !wasTaken) takeOff(context, dose.med.id, logId, dose.qty)
-        else if (wasTaken && !isTaken) giveBack(context, dose.med.id, before!!.id, before.quantity)
+        else if (wasTaken && !isTaken) giveBack(context, dose.med.id, before.id, before.quantity)
+        // The amount was edited after it was logged, and it's now logged again with the new amount.
+        else if (isTaken && before!!.quantity != dose.qty) {
+            giveBack(context, dose.med.id, before.id, before.quantity)
+            takeOff(context, dose.med.id, logId, dose.qty)
+        }
         MedAlarms.clearIfDone(context, dose.at)
         changed(context)
+        return logId
     }
 
     /** After any log change: the widget shows the next dose, and achievements are checked (also from notifications). */
@@ -114,27 +146,33 @@ object Meds {
     }
 
     /** Removes a log entry (scheduled or as-needed), giving back the stock if it was taken. */
-    suspend fun undo(context: Context, logId: Long) = logLock.withLock { undoLocked(context, logId) }
+    suspend fun undo(context: Context, logId: Long, loggedAt: Long? = null) = logLock.withLock { undoLocked(context, logId, loggedAt) }
 
-    private suspend fun undoLocked(context: Context, logId: Long) {
+    /** With [loggedAt], only if the entry is still the one logged then (not changed since). */
+    private suspend fun undoLocked(context: Context, logId: Long, loggedAt: Long?) {
         val l = dao(context).logById(logId) ?: return
+        if (loggedAt != null && l.actedAt != loggedAt) return
         dao(context).deleteLog(logId)
         if (l.status == DoseStatus.TAKEN) giveBack(context, l.medId, l.id, l.quantity)
         changed(context)
     }
 
-    suspend fun logAsNeeded(context: Context, m: MedEntity, qty: Double, at: Long = System.currentTimeMillis()) {
+    suspend fun logAsNeeded(context: Context, m: MedEntity, qty: Double, at: Long = System.currentTimeMillis()) = logLock.withLock {
         val logId = dao(context).log(MedLogEntity(0, m.id, null, DoseStatus.TAKEN, qty, at))
         takeOff(context, m.id, logId, qty)
         changed(context)
     }
 
+    /** The logs of every scheduled dose from [from] to [to], both included. */
+    suspend fun logsOn(context: Context, from: java.time.LocalDate, to: java.time.LocalDate = from): DoseLogs =
+        DoseLogs(dao(context).slotLogs(from.toString(), to.plusDays(1).toString()))
+
     /** Scheduled doses at [at] that are not logged yet. */
     suspend fun openAt(context: Context, at: LocalDateTime): List<MedDose> {
         val doses = MedSchedule.dosesOn(dao(context).allNow(), at.toLocalDate()).filter { it.at == at }
         if (doses.isEmpty()) return emptyList()
-        val logged = dao(context).logsForSlots(doses.map { it.slot }.distinct()).map { it.medId to it.slot }.toSet()
-        return doses.filter { (it.med.id to it.slot) !in logged }
+        val logs = logsOn(context, at.toLocalDate())
+        return doses.filter { logs.of(it) == null }
     }
 }
 
@@ -153,6 +191,9 @@ object MedAlarms {
     const val ACTION_TEST = "batbloom.MED_TEST"
     const val ACTION_ROUNDUP = "batbloom.MED_ROUNDUP"
     private const val ROUNDUP_HOUR = 21
+    const val ACTION_UNDO = "batbloom.MED_UNDO"
+    const val EXTRA_LOGS = "logs"
+    const val EXTRA_TIME = "time"
     const val EXTRA_AT = "at"
     const val EXTRA_FOLLOW_UP = "followUp"
     private const val RC_NEXT = 500
@@ -178,11 +219,8 @@ object MedAlarms {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun setAlarm(context: Context, atMs: Long, p: PendingIntent) {
-        val am = context.getSystemService(AlarmManager::class.java)
-        if (DoseAlarms.canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, p)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, p)
-    }
+    /** Medication reminders are on, and so is the Meds tab. */
+    private fun on(context: Context) = app(context).prefs.let { it.reminders.value && it.medsTab.value }
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun notifId(at: LocalDateTime) = 30_000 + (at.toString().hashCode() and 0xFFFF)
@@ -195,24 +233,34 @@ object MedAlarms {
         val now = java.time.ZonedDateTime.now(zone)
         val time = if (force) now.plusMinutes(minutes)
             else com.malluwayne.batbloom.quit.Doses.remindAgainAt(at.atZone(zone), now, minutes, windowHours = REMIND_FOR_HOURS) ?: return
-        setAlarm(context, time.toInstant().toEpochMilli(), againPi(context, at))
+        ExactAlarms.set(context, time.toInstant().toEpochMilli(), againPi(context, at))
     }
 
     private fun stopReminding(context: Context, at: LocalDateTime) {
         NotificationManagerCompat.from(context).cancel(notifId(at))
-        context.getSystemService(AlarmManager::class.java).cancel(againPi(context, at))
+        ExactAlarms.cancel(context, againPi(context, at))
     }
 
     suspend fun scheduleNext(context: Context, after: LocalDateTime = LocalDateTime.now()) {
         scheduleRoundup(context)
         val meds = app(context).db.meds().allNow()
         val next = MedSchedule.nextTime(meds, minOf(after, LocalDateTime.now()))
-        val am = context.getSystemService(AlarmManager::class.java)
-        val p = app(context).prefs
-        if (next == null || !p.reminders.value || !p.medsTab.value) {
-            am.cancel(pi(context, ACTION_DUE, null, RC_NEXT)); return
+        if (next == null || !on(context)) {
+            ExactAlarms.cancel(context, pi(context, ACTION_DUE, null, RC_NEXT))
+            // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
+            if (next == null) ReminderLog.meds(context).set(null, 0) else ReminderLog.meds(context).clear()
+            return
         }
-        setAlarm(context, millis(next), pi(context, ACTION_DUE, next.toString(), RC_NEXT))
+        ReminderLog.meds(context).set(next.toString(), millis(next))
+        ExactAlarms.set(context, millis(next), pi(context, ACTION_DUE, next.toString(), RC_NEXT))
+    }
+
+    /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth it. */
+    suspend fun remindMissed(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+        scheduleNext(context)
+        val at = ReminderLog.meds(context).takeMissed()?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return
+        if (now.isAfter(at.plusHours(REMIND_FOR_HOURS)) || DoseAlarms.isShowing(context, notifId(at))) return
+        notifyDue(context, at, followUp = false)
     }
 
     /**
@@ -220,14 +268,16 @@ object MedAlarms {
      * alarm never fired), for up to 3 hours after each, unless they're logged or already showing.
      */
     suspend fun catchUp(context: Context, now: LocalDateTime = LocalDateTime.now()) {
-        val p = app(context).prefs
-        if (!p.reminders.value || !p.medsTab.value) return
+        if (!on(context)) return
+        ReminderLog.meds(context).takeMissed() // covered here
         val meds = app(context).db.meds().allNow()
         val times = MedSchedule.missedTimes(meds, now, REMIND_FOR_HOURS)
         times.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
     }
 
     suspend fun notifyDue(context: Context, at: LocalDateTime, followUp: Boolean) {
+        // A follow-up or snooze set before reminders (or the Meds tab) were switched off still arrives: ignore it.
+        if (!on(context)) return
         val open = Meds.openAt(context, at)
         if (open.isEmpty()) return
         val time = DateTimeFormatter.ofPattern("h:mm a").format(at)
@@ -266,17 +316,41 @@ object MedAlarms {
         if (Meds.openAt(context, at).isEmpty()) stopReminding(context, at)
     }
 
+    /** Logs everything open at [at] in one tap (a reminder or a widget), and offers to undo it. */
     suspend fun markAll(context: Context, at: LocalDateTime, status: String) {
-        Meds.openAt(context, at).forEach { Meds.mark(context, it, status) }
+        val now = System.currentTimeMillis()
+        val open = Meds.openAt(context, at)
+        val ids = open.map { Meds.mark(context, it, status, now) }
         stopReminding(context, at)
+        if (ids.isEmpty()) return
+        val undo = Intent(context, MedReceiver::class.java).setAction(ACTION_UNDO)
+            .putExtra(EXTRA_AT, at.toString()).putExtra(EXTRA_LOGS, ids.toLongArray()).putExtra(EXTRA_TIME, now)
+        LoggedNote.show(context, open.joinToString(", ") { it.med.name }, status, undo)
     }
 
+    /** Takes back what one tap logged at [loggedAt]; the reminder returns if the dose is still worth taking. */
+    suspend fun undoAll(context: Context, at: LocalDateTime, logIds: LongArray, loggedAt: Long) {
+        logIds.forEach { Meds.undo(context, it, loggedAt) }
+        LoggedNote.cancel(context)
+        val now = LocalDateTime.now()
+        if (!at.isAfter(now) && !now.isAfter(at.plusHours(REMIND_FOR_HOURS))) notifyDue(context, at, followUp = false)
+    }
+
+    /** How long before its time a widget offers a dose's "Took" button. */
+    private const val WIDGET_EARLY_MIN = 60L
+
     /** The next dose for a widget: its button label, the tap that logs it, its name and its time. */
-    data class WidgetDose(val label: String, val intent: PendingIntent, val name: String, val at: LocalDateTime)
+    data class WidgetDose(val label: String, val intent: PendingIntent, val name: String, val at: LocalDateTime) {
+        /**
+         * Whether to show the button yet. Without this, tapping it for the morning dose would leave the evening one's
+         * button in the same place, and a second tap would log a dose nobody took.
+         */
+        fun ready(now: LocalDateTime = LocalDateTime.now()): Boolean = !now.isBefore(at.minusMinutes(WIDGET_EARLY_MIN))
+    }
 
     /**
-     * The widget's dose button: today's earliest unlogged dose, varenicline or any medication, whatever the time.
-     * For medications one tap logs everything open at that time.
+     * Today's earliest unlogged dose for the widgets, varenicline or any medication, however far off (its button only
+     * shows once it's [WidgetDose.ready]). For medications one tap logs everything open at that time.
      */
     suspend fun widgetDose(context: Context): WidgetDose? {
         val a = app(context)
@@ -308,8 +382,8 @@ object MedAlarms {
         val a = app(context)
         val today = java.time.LocalDate.now()
         val doses = MedSchedule.dosesOn(a.db.meds().allNow(), today)
-        val logs = if (doses.isEmpty()) emptyList() else a.db.meds().logsForSlots(doses.map { it.slot }.distinct())
-        val takenMeds = doses.count { d -> logs.any { it.medId == d.med.id && it.slot == d.slot && it.status == DoseStatus.TAKEN } }
+        val logs = Meds.logsOn(context, today)
+        val takenMeds = doses.count { logs.taken(it) }
         val course = a.prefs.schedule.value.slotsOn(today)
         val takenCourse = course.count { a.repo.doseStatus(it.key) == DoseStatus.TAKEN }
         return (takenMeds + takenCourse) to (doses.size + course.size)
@@ -317,14 +391,13 @@ object MedAlarms {
 
     /** The evening round-up at 9 PM: one nudge for anything earlier today that's still not logged. */
     fun scheduleRoundup(context: Context) {
-        val p = app(context).prefs
         val roundup = pi(context, ACTION_ROUNDUP, null, 504)
-        if (!p.reminders.value || !p.roundup.value || !p.medsTab.value) {
-            context.getSystemService(AlarmManager::class.java).cancel(roundup); return
+        if (!on(context) || !app(context).prefs.roundup.value) {
+            ExactAlarms.cancel(context, roundup); return
         }
         val now = LocalDateTime.now()
         val today9 = now.toLocalDate().atTime(ROUNDUP_HOUR, 0)
-        setAlarm(context, millis(if (today9.isAfter(now)) today9 else today9.plusDays(1)), roundup)
+        ExactAlarms.set(context, millis(if (today9.isAfter(now)) today9 else today9.plusDays(1)), roundup)
     }
 
     /** Names of today's doses, medications and varenicline, whose time has passed without a log. */
@@ -332,14 +405,15 @@ object MedAlarms {
         val a = app(context)
         val today = now.toLocalDate()
         val doses = MedSchedule.dosesOn(a.db.meds().allNow(), today).filter { !it.at.isAfter(now) }
-        val logged = if (doses.isEmpty()) emptySet() else a.db.meds().logsForSlots(doses.map { it.slot }.distinct()).map { it.medId to it.slot }.toSet()
+        val logs = Meds.logsOn(context, today)
         val s = a.prefs.schedule.value
         val zone = ZoneId.systemDefault()
         val course = s.slotsOn(today).filter { !s.timeOf(it, zone).toLocalDateTime().isAfter(now) && a.repo.doseStatus(it.key) == null }
-        return (doses.filter { (it.med.id to it.slot) !in logged }.map { it.med.name } + course.map { "Varenicline" }).distinct()
+        return (doses.filter { logs.of(it) == null }.map { it.med.name } + course.map { "Varenicline" }).distinct()
     }
 
     suspend fun postRoundup(context: Context) {
+        if (!on(context) || !app(context).prefs.roundup.value) return
         val names = unloggedToday(context)
         if (names.isEmpty()) return
         val openApp = PendingIntent.getActivity(
@@ -359,7 +433,7 @@ object MedAlarms {
 
     /** A test reminder a minute from now, through the same alarm path as real doses: proves the phone lets it through. */
     fun scheduleTest(context: Context) {
-        setAlarm(context, System.currentTimeMillis() + 60_000, pi(context, ACTION_TEST, null, 503))
+        ExactAlarms.set(context, System.currentTimeMillis() + 60_000, pi(context, ACTION_TEST, null, 503))
     }
 
     fun postTest(context: Context) {
@@ -389,6 +463,7 @@ class MedReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     MedAlarms.ACTION_DUE -> {
+                        at?.let { ReminderLog.meds(context).came(it.toString()) }
                         at?.let { MedAlarms.notifyDue(context, it, intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) }
                         // From this alarm's own time (not now), so a dose due while it was running late isn't skipped.
                         MedAlarms.scheduleNext(context, if (intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) LocalDateTime.now() else at ?: LocalDateTime.now())
@@ -397,6 +472,9 @@ class MedReceiver : BroadcastReceiver() {
                     }
                     MedAlarms.ACTION_TAKEN -> at?.let { MedAlarms.markAll(context, it, DoseStatus.TAKEN) }
                     MedAlarms.ACTION_SKIP -> at?.let { MedAlarms.markAll(context, it, DoseStatus.SKIPPED) }
+                    MedAlarms.ACTION_UNDO -> at?.let {
+                        MedAlarms.undoAll(context, it, intent.getLongArrayExtra(MedAlarms.EXTRA_LOGS) ?: LongArray(0), intent.getLongExtra(MedAlarms.EXTRA_TIME, 0))
+                    }
                     MedAlarms.ACTION_SNOOZE -> at?.let { MedAlarms.snooze(context, it) }
                     MedAlarms.ACTION_TEST -> MedAlarms.postTest(context)
                     MedAlarms.ACTION_ROUNDUP -> { MedAlarms.postRoundup(context); MedAlarms.scheduleRoundup(context) }

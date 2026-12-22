@@ -1,19 +1,19 @@
 package com.malluwayne.batbloom.quit
 
-import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.ExactAlarms
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.data.DoseStatus
+import com.malluwayne.batbloom.meds.ReminderLog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
@@ -32,7 +32,9 @@ object DoseAlarms {
     const val ACTION_SKIP = "batbloom.DOSE_SKIP"
     const val ACTION_SNOOZE = "batbloom.DOSE_SNOOZE"
     const val ACTION_DISMISSED = "batbloom.DOSE_DISMISSED"
+    const val ACTION_UNDO = "batbloom.DOSE_UNDO"
     const val EXTRA_KEY = "key"
+    const val EXTRA_TIME = "time"
     private const val RC_NEXT = 100
     private const val NOTIF_STOCK = 20
     private const val NOTIF_BADGE = 100
@@ -60,35 +62,47 @@ object DoseAlarms {
         return schedule.slotsOn(date).firstOrNull { it.morning == morning }
     }
 
-    fun canExact(context: Context): Boolean {
-        val am = context.getSystemService(AlarmManager::class.java)
-        return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
-    }
-
     private fun receiverIntent(context: Context, action: String, key: String?, rc: Int) = PendingIntent.getBroadcast(
         context, rc,
         Intent(context, DoseReceiver::class.java).setAction(action).apply { key?.let { putExtra(EXTRA_KEY, it) } },
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun setAlarm(context: Context, at: Long, pi: PendingIntent) {
-        val am = context.getSystemService(AlarmManager::class.java)
-        if (canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-    }
-
     /** (Re)schedules the alarm for the next dose; cancels it when reminders are off or the course is over. */
     fun scheduleNext(context: Context) {
         val prefs = app(context).prefs
-        val am = context.getSystemService(AlarmManager::class.java)
         val now = ZonedDateTime.now()
         val next = prefs.schedule.value.nextSlot(now)
         if (!prefs.reminders.value || next == null) {
-            am.cancel(receiverIntent(context, ACTION_DUE, null, RC_NEXT))
+            ExactAlarms.cancel(context, receiverIntent(context, ACTION_DUE, null, RC_NEXT))
+            // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
+            if (prefs.reminders.value && prefs.schedule.value.on) ReminderLog.course(context).set(null, 0) else ReminderLog.course(context).clear()
             return
         }
         val at = prefs.schedule.value.timeOf(next, now.zone).toInstant().toEpochMilli()
-        setAlarm(context, at, receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
+        ReminderLog.course(context).set(next.key, at)
+        ExactAlarms.set(context, at, receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
+    }
+
+    /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth taking. */
+    suspend fun remindMissed(context: Context) {
+        scheduleNext(context)
+        val key = ReminderLog.course(context).takeMissed() ?: return
+        val a = app(context)
+        val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value)?.takeIf { it.key == key } ?: return
+        if (a.repo.doseStatus(key) == null && !isShowing(context, notifId(key))) notifyDose(context, slot)
+    }
+
+    /** Switches the varenicline course on or off. Off, its reminders go too, also one that's showing. */
+    fun setCourseOn(context: Context, on: Boolean) {
+        val prefs = app(context).prefs
+        val today = LocalDate.now()
+        if (!on) listOf(today.minusDays(1), today).flatMap { prefs.schedule.value.slotsOn(it) }.forEach {
+            cancelDoseNotification(context, it.key)
+            ExactAlarms.cancel(context, againPi(context, it.key))
+        }
+        prefs.setCourseOn(on)
+        if (on) com.malluwayne.batbloom.Nav.wantNotifications(context)
     }
 
     /** Marks [key] taken when tapped (used by the widget's dose button). */
@@ -113,6 +127,7 @@ object DoseAlarms {
     suspend fun catchUp(context: Context) {
         val a = app(context)
         if (!a.prefs.reminders.value) return
+        ReminderLog.course(context).takeMissed() // covered here
         val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value) ?: return
         if (a.repo.doseStatus(slot.key) != null || isShowing(context, notifId(slot.key))) return
         notifyDose(context, slot)
@@ -123,6 +138,8 @@ object DoseAlarms {
 
     fun notifyDose(context: Context, slot: DoseSlot) {
         val prefs = app(context).prefs
+        // A follow-up or snooze set before reminders were switched off still arrives: ignore it.
+        if (!prefs.reminders.value) return
         val s = prefs.schedule.value
         val strength = prefs.tabletStrength.value
         val tablets = Doses.tablets(slot.mg, strength)
@@ -169,7 +186,7 @@ object DoseAlarms {
         val due = s.timeOf(slot, zone)
         val next = s.slotsFrom(slot.date).map { s.timeOf(it, zone) }.firstOrNull { it.isAfter(due) }
         val at = Doses.remindAgainAt(due, ZonedDateTime.now(zone), minutes, next, prefs.closeHours.value, windowHours) ?: return
-        setAlarm(context, at.toInstant().toEpochMilli(), againPi(context, slot.key))
+        ExactAlarms.set(context, at.toInstant().toEpochMilli(), againPi(context, slot.key))
     }
 
     private fun notifId(key: String) = 100_000 + (key.hashCode() and 0xFFFF)
@@ -186,6 +203,29 @@ object DoseAlarms {
     suspend fun mark(context: Context, slot: DoseSlot, status: String?, at: Long = System.currentTimeMillis()) =
         com.malluwayne.batbloom.meds.Meds.logLock.withLock { markLocked(context, slot, status, at) }
 
+    /** Logs a dose in one tap (a reminder or a widget), unless it's logged already, and offers to undo it. */
+    suspend fun markOnce(context: Context, slot: DoseSlot, status: String) {
+        val now = System.currentTimeMillis()
+        val done = com.malluwayne.batbloom.meds.Meds.logLock.withLock {
+            if (app(context).repo.doseStatus(slot.key) != null) false else { markLocked(context, slot, status, now); true }
+        }
+        cancelDoseNotification(context, slot.key)
+        if (!done) return
+        val undo = Intent(context, DoseReceiver::class.java).setAction(ACTION_UNDO).putExtra(EXTRA_KEY, slot.key).putExtra(EXTRA_TIME, now)
+        com.malluwayne.batbloom.meds.LoggedNote.show(context, "Varenicline ${Doses.formatMg(slot.mg)}", status, undo)
+    }
+
+    /** Takes back what one tap logged at [loggedAt]; the reminder returns if the dose is still worth taking. */
+    suspend fun undoMark(context: Context, slot: DoseSlot, loggedAt: Long) {
+        val a = app(context)
+        com.malluwayne.batbloom.meds.Meds.logLock.withLock {
+            if (a.repo.doseLoggedAt(slot.key) == loggedAt) markLocked(context, slot, null, loggedAt)
+        }
+        com.malluwayne.batbloom.meds.LoggedNote.cancel(context)
+        val due = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value)
+        if (due?.key == slot.key && a.repo.doseStatus(slot.key) == null) notifyDose(context, slot)
+    }
+
     private suspend fun markLocked(context: Context, slot: DoseSlot, status: String?, at: Long) {
         val a = app(context)
         val strength = a.prefs.tabletStrength.value
@@ -200,7 +240,7 @@ object DoseAlarms {
         }
         if (status != null) {
             cancelDoseNotification(context, slot.key)
-            context.getSystemService(AlarmManager::class.java).cancel(againPi(context, slot.key))
+            ExactAlarms.cancel(context, againPi(context, slot.key))
         }
         checkStock(context)
         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
@@ -279,14 +319,16 @@ class DoseReceiver : BroadcastReceiver() {
                 val slot = key?.let { DoseAlarms.slotFor(context, it) }
                 when (intent.action) {
                     DoseAlarms.ACTION_DUE -> {
+                        key?.let { ReminderLog.course(context).came(it) }
                         if (slot != null && app.repo.doseStatus(slot.key) == null) DoseAlarms.notifyDose(context, slot)
                         DoseAlarms.scheduleNext(context)
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                         DoseAlarms.checkStock(context)
                         DoseAlarms.checkBadges(context)
                     }
-                    DoseAlarms.ACTION_TAKEN -> slot?.let { DoseAlarms.mark(context, it, DoseStatus.TAKEN) }
-                    DoseAlarms.ACTION_SKIP -> slot?.let { DoseAlarms.mark(context, it, DoseStatus.SKIPPED) }
+                    DoseAlarms.ACTION_TAKEN -> slot?.let { DoseAlarms.markOnce(context, it, DoseStatus.TAKEN) }
+                    DoseAlarms.ACTION_SKIP -> slot?.let { DoseAlarms.markOnce(context, it, DoseStatus.SKIPPED) }
+                    DoseAlarms.ACTION_UNDO -> slot?.let { DoseAlarms.undoMark(context, it, intent.getLongExtra(DoseAlarms.EXTRA_TIME, 0)) }
                     DoseAlarms.ACTION_SNOOZE -> key?.let { DoseAlarms.snooze(context, it) }
                     // Swiped away: not a "no", just "later".
                     DoseAlarms.ACTION_DISMISSED -> slot?.let { if (app.repo.doseStatus(it.key) == null) DoseAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) }

@@ -84,7 +84,14 @@ class FocusService : Service() {
             ACTION_STOP -> (FocusEngine.state.value as? State.Running)?.let { stopStopwatch(it) } ?: stop()
             // From the session notification: let notifications through again, keep focusing.
             ACTION_DND_OFF -> { Dnd.restore(this); if (FocusEngine.state.value is State.Running || FocusEngine.state.value is State.Break) showOngoing() else stop() }
-            ACTION_GIVE_UP -> when (val s = FocusEngine.state.value) {
+            // "Give up" in the notification asks first, as the button in the app does: it's easy to hit by accident.
+            ACTION_ASK_GIVE_UP -> if (FocusEngine.state.value is State.Running) askGiveUp() else if (FocusEngine.isActive) showOngoing() else stop()
+            ACTION_KEEP_GOING -> { askingUntil = 0; if (FocusEngine.isActive) showOngoing() else stop() }
+            // Confirmed there, but that round has ended meanwhile: don't end the break or the next round instead.
+            ACTION_GIVE_UP -> if (intent.hasExtra(EXTRA_ROUND) && intent.getLongExtra(EXTRA_ROUND, 0) != (FocusEngine.state.value as? State.Running)?.startAt) {
+                askingUntil = 0
+                if (FocusEngine.isActive) showOngoing() else stop()
+            } else when (val s = FocusEngine.state.value) {
                 is State.Running -> roundOver(s, success = false, reason = "gave up")
                 is State.Break -> finishAll(State.Finished(s.blooms > 0, s.request, s.request.plan?.focusMinutes ?: 0, null, s.blooms, s.request.plan?.rounds))
                 else -> stop()
@@ -92,6 +99,18 @@ class FocusService : Service() {
             else -> if (FocusEngine.isActive) showOngoing() else stop()
         }
         return START_NOT_STICKY
+    }
+
+    /** While the notification asks "Give up?", until when (uptime); it goes back by itself. */
+    private var askingUntil = 0L
+
+    private fun askGiveUp() {
+        askingUntil = android.os.SystemClock.elapsedRealtime() + ASK_MS
+        showOngoing()
+        scope.launch {
+            delay(ASK_MS + 100)
+            if (askingUntil != 0L && android.os.SystemClock.elapsedRealtime() >= askingUntil) { askingUntil = 0; if (FocusEngine.isActive) showOngoing() }
+        }
     }
 
     private fun begin(req: FocusEngine.Request) {
@@ -167,6 +186,7 @@ class FocusService : Service() {
         val start = now()
         val r = State.Running(-1, req, minutes, start, start + minutes * 60_000L, round, blooms)
         guard = LeaveGuard()
+        askingUntil = 0
         FocusEngine.state.value = r
         showOngoing()
         scheduleAlarm(r.endAt)
@@ -330,13 +350,16 @@ class FocusService : Service() {
             )
             else -> return
         }
-        val giveUp = PendingIntent.getService(
-            this, 1, Intent(this, FocusService::class.java).setAction(ACTION_GIVE_UP), PendingIntent.FLAG_IMMUTABLE,
+        fun action(rc: Int, name: String, round: Long? = null) = PendingIntent.getService(
+            this, rc, Intent(this, FocusService::class.java).setAction(name).apply { round?.let { putExtra(EXTRA_ROUND, it) } },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val running = FocusEngine.state.value as? State.Running
+        val asking = running != null && android.os.SystemClock.elapsedRealtime() < askingUntil
         val n = NotificationCompat.Builder(this, CH_SESSION)
             .setSmallIcon(R.drawable.ic_stat_bloom)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle(if (asking) "Give up?" else title)
+            .setContentText(if (asking) "Your ${PlantCatalog.byId(running.plantId).name} will wilt." else text)
             .setWhen(System.currentTimeMillis() + (endAt - now()))
             .setShowWhen(true)
             .setUsesChronometer(true)
@@ -345,10 +368,17 @@ class FocusService : Service() {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentIntent(openApp())
-            .addAction(0, if (FocusEngine.state.value is State.Break) "End cycle" else "Give up", giveUp)
+            .apply {
+                if (asking) {
+                    addAction(0, "Yes, give up", action(6, ACTION_GIVE_UP, running.startAt))
+                    addAction(0, "Keep going", action(7, ACTION_KEEP_GOING))
+                } else if (running != null) addAction(0, "Give up", action(8, ACTION_ASK_GIVE_UP))
+                else addAction(0, "End cycle", action(1, ACTION_GIVE_UP))
+            }
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
             .apply {
+                if (asking) return@apply
                 if (Dnd.active(this@FocusService)) addAction(
                     0, "Allow notifications",
                     PendingIntent.getService(this@FocusService, 5, Intent(this@FocusService, FocusService::class.java).setAction(ACTION_DND_OFF), PendingIntent.FLAG_IMMUTABLE),
@@ -400,11 +430,8 @@ class FocusService : Service() {
 
     private fun scheduleAlarm(at: Long) {
         // Exact when allowed, so a round blooms and the next one starts on time even in a pocket.
-        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
         // On the uptime clock too, so a changed wall clock doesn't move it.
-        val atElapsed = anchorElapsed + (at - anchorWall)
-        if (com.malluwayne.batbloom.quit.DoseAlarms.canExact(this)) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, atElapsed, alarmIntent())
-        else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, atElapsed, alarmIntent())
+        com.malluwayne.batbloom.ExactAlarms.set(this, anchorElapsed + (at - anchorWall), alarmIntent(), AlarmManager.ELAPSED_REALTIME_WAKEUP)
     }
 
     private fun cancelAlarm() {
@@ -414,6 +441,10 @@ class FocusService : Service() {
     companion object {
         const val ACTION_START = "batbloom.START"
         const val ACTION_GIVE_UP = "batbloom.GIVE_UP"
+        private const val ACTION_ASK_GIVE_UP = "batbloom.ASK_GIVE_UP"
+        private const val ACTION_KEEP_GOING = "batbloom.KEEP_GOING"
+        private const val EXTRA_ROUND = "round"
+        private const val ASK_MS = 10_000L
         const val ACTION_STOP = "batbloom.STOP"
         const val ACTION_DND_OFF = "batbloom.DND_OFF"
         const val ACTION_RESUME = "batbloom.RESUME"

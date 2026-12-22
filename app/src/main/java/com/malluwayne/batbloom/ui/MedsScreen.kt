@@ -118,10 +118,10 @@ fun MedsScreen(modifier: Modifier) {
     var sheet by remember { mutableStateOf<List<String>?>(null) }
     var reminderSettings by remember { mutableStateOf(false) }
 
-    val logBySlot = logs.filter { it.slot != null }.associateBy { it.medId to it.slot }
+    val medLogs = remember(logs) { com.malluwayne.batbloom.meds.DoseLogs(logs) }
     val courseByKey = courseLogs.associateBy { it.key }
     fun itemsOn(d: LocalDate): List<DoseItem> = buildList {
-        MedSchedule.dosesOn(meds, d).forEach { add(DoseItem.Med(it, logBySlot[it.med.id to it.slot])) }
+        MedSchedule.dosesOn(meds, d).forEach { add(DoseItem.Med(it, medLogs.of(it))) }
         schedule.slotsOn(d).forEach { s -> add(DoseItem.Course(s, schedule.timeOf(s, zone).toLocalDateTime(), courseByKey[s.key])) }
     }.sortedBy { it.at }
     // Recomputed only when the data or the day changes, not on every clock tick.
@@ -134,7 +134,7 @@ fun MedsScreen(modifier: Modifier) {
     val asNeeded = meds.filter { Frequency.of(it.frequency) == Frequency.AsNeeded && MedSchedule.isActive(it, today) }
     val active = meds.filter { !it.archived }
     val archived = meds.filter { it.archived }
-    val courseOn = schedule.dayNumber(today) in 1..schedule.courseDays
+    val courseOn = schedule.on && schedule.dayNumber(today) in 1..schedule.courseDays
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -156,6 +156,7 @@ fun MedsScreen(modifier: Modifier) {
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                     androidx.compose.material3.DropdownMenuItem({ Text("History") }, { menu = false; history = true })
                     androidx.compose.material3.DropdownMenuItem({ Text("Reminders") }, { menu = false; reminderSettings = true })
+                    androidx.compose.material3.DropdownMenuItem({ Text("Varenicline course") }, { menu = false; courseDetail = true })
                     androidx.compose.material3.DropdownMenuItem({ Text("Share medication list (PDF)") }, {
                         menu = false; MedListPdf.share(ctx, meds.filter { !it.archived }, schedule, today)
                     })
@@ -195,7 +196,7 @@ fun MedsScreen(modifier: Modifier) {
             }
         }
 
-        if (items.isEmpty() && asNeeded.isEmpty() && active.isEmpty() && !courseOn) {
+        if (items.isEmpty() && asNeeded.isEmpty() && active.isEmpty() && !schedule.on) {
             SectionCard {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     PillArt(MedForm.Capsule, "Round", Color(0xFFFF8FB1), Color(0xFFFFFFFF), Color(0xFF2E3360), 96.dp)
@@ -242,28 +243,34 @@ fun MedsScreen(modifier: Modifier) {
 
         // Your medications
         SectionCard("Your medications") {
-            if (courseOn || courseLogs.isNotEmpty()) MedListRow(
+            if (schedule.on || courseLogs.isNotEmpty()) MedListRow(
                 art = { PillArt(VareniclineArt, 48.dp) },
                 title = "Varenicline",
-                subtitle = if (courseOn) "Quit-smoking course · day ${schedule.dayNumber(today)} of ${schedule.courseDays}" else "Quit-smoking course",
+                subtitle = when {
+                    courseOn -> "Quit-smoking course · day ${schedule.dayNumber(today)} of ${schedule.courseDays}"
+                    !schedule.on -> "Quit-smoking course · off"
+                    schedule.dayNumber(today) < 1 -> "Quit-smoking course · starts ${DateTimeFormatter.ofPattern("d MMM").format(schedule.start)}"
+                    else -> "Quit-smoking course · finished"
+                },
                 onClick = { courseDetail = true },
             )
             active.forEach { m ->
-                val days = MedSchedule.daysOfStock(m, today)
+                val supply = remember(m, today, medLogs) { MedSchedule.supply(m, today, medLogs) }
+                val short = supply != null && !supply.enough && (supply.days <= 7 || supply.doses == 0)
                 MedListRow(
                     art = { PillArt(m, 48.dp) },
                     title = m.name + MedSchedule.strengthLabel(m).let { if (it.isBlank()) "" else " · $it" },
                     subtitle = if (MedSchedule.finished(m, today)) "Course finished \u00B7 tap to archive" else MedSchedule.summary(m) + when {
                         m.stock < 0 -> ""
-                        days != null && days <= 7 -> " · only ${MedSchedule.fmtQty(m.stock)} left"
-                        days != null -> " · ${MedSchedule.fmtQty(m.stock)} left, until ${DateTimeFormatter.ofPattern("d MMM").format(MedSchedule.runsOutOn(m, today))}"
+                        short -> " · only ${MedSchedule.fmtQty(m.stock)} left"
+                        supply != null && !supply.enough -> " · ${MedSchedule.fmtQty(m.stock)} left, until ${DateTimeFormatter.ofPattern("d MMM").format(supply.until)}"
                         else -> " · ${MedSchedule.fmtQty(m.stock)} left"
                     },
-                    warn = days != null && days <= 7,
+                    warn = short,
                     onClick = { detailId = m.id },
                 )
             }
-            if (active.isEmpty() && !courseOn) CardLink({ editing = newMed(today) }) { Text("+ Add a medication") }
+            if (active.isEmpty() && !schedule.on) CardLink({ editing = newMed(today) }) { Text("+ Add a medication") }
         }
         if (archived.isNotEmpty()) SectionCard("Archived") {
             archived.forEach { m -> MedListRow({ PillArt(m, 40.dp) }, m.name, "Archived", onClick = { detailId = m.id }) }

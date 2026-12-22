@@ -190,13 +190,14 @@ object Badges {
     fun bestMedStreak(
         meds: List<com.malluwayne.batbloom.data.MedEntity>, taken: Set<Pair<Long, String>>, today: LocalDate, from: LocalDate,
     ): Int {
+        val logged = com.malluwayne.batbloom.meds.LoggedSlots(taken)
         var best = 0
         var run = 0
         var d = from
         while (!d.isAfter(today)) {
             val doses = com.malluwayne.batbloom.meds.MedSchedule.dosesOn(meds, d)
             if (doses.isNotEmpty()) {
-                if (doses.all { (it.med.id to it.slot) in taken }) { run++; best = maxOf(best, run) } else if (d != today) run = 0
+                if (doses.all { logged.of(it) != null }) { run++; best = maxOf(best, run) } else if (d != today) run = 0
             }
             d = d.plusDays(1)
         }
@@ -223,7 +224,7 @@ object Badges {
         blooms: Int = 0, streak: Int = 0, facts: FocusFacts = FocusFacts(blooms = blooms, streak = streak),
     ): Set<String> = buildSet {
         if (quit != null) quitDays.forEach { (id, d) -> if (!today.isBefore(quit.plusDays(d.toLong()))) add(id) }
-        val day = schedule.dayNumber(today)
+        val day = if (schedule.on) schedule.dayNumber(today) else 0
         if (day >= 1) add("course_start")
         if (day >= schedule.courseDays / 2) add("halfway")
         if (day >= schedule.courseDays) add("course")
@@ -233,20 +234,21 @@ object Badges {
 
     /** The day a time-based achievement will be (or was) earned; null for the ones that depend on what you do. */
     fun dueDate(id: String, schedule: DoseSchedule, quit: LocalDate?): LocalDate? = when (id) {
-        "course_start" -> schedule.start
-        "halfway" -> schedule.start.plusDays(schedule.courseDays / 2 - 1L)
-        "course" -> schedule.endDate
+        "course_start" -> schedule.start.takeIf { schedule.on }
+        "halfway" -> schedule.start.plusDays(schedule.courseDays / 2 - 1L).takeIf { schedule.on }
+        "course" -> schedule.endDate.takeIf { schedule.on }
         in quitDays -> quit?.plusDays(quitDays.getValue(id).toLong())
         else -> null
     }
 
     /** Target of a count-based achievement, for example 10 for "10 blooms". */
-    fun target(id: String): Int? = counts[id]?.second ?: if (id == "dose_all") DoseSchedule().courseDays else null
+    fun target(id: String): Int? = counts[id]?.second ?: if (id == "dose_all") DoseSchedule.STANDARD_DAYS else null
 
     /** Progress as (have, target): counted for count-based achievements, in days for time-based ones. */
     fun progress(id: String, today: LocalDate, schedule: DoseSchedule, quit: LocalDate?, facts: FocusFacts): Pair<Int, Int>? {
         counts[id]?.let { (f, t) -> return f(facts).coerceAtMost(t) to t }
         if (id == "dose_all") return facts.doseStreak.coerceAtMost(schedule.courseDays) to schedule.courseDays
+        if (!schedule.on && (id == "halfway" || id == "course")) return null
         val (from, to) = when (id) {
             "course_start" -> return null
             "halfway" -> schedule.start to schedule.start.plusDays(schedule.courseDays / 2 - 1L)

@@ -1,12 +1,22 @@
 package com.malluwayne.batbloom.data
 
-import androidx.core.content.edit
-
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.MainActivity
+import com.malluwayne.batbloom.Notify
+import com.malluwayne.batbloom.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
 /**
@@ -35,9 +45,19 @@ object AutoBackup {
 
     /** Which of the auto-backup files in the folder to delete so only the newest [keep] remain. */
     fun toDelete(names: List<String>, keep: Int = KEEP): List<String> =
-        names.filter { it.startsWith(PREFIX) && it.endsWith(".json") }.sortedDescending().drop(keep)
+        names.filter { it.startsWith(PREFIX) && it.endsWith(".json") && ".tmp" !in it }.sortedDescending().drop(keep)
+
+    /** Unfinished files from a backup that was cut off; removed once a newer one is safely written. */
+    fun leftovers(names: Collection<String>): List<String> = names.filter { it.startsWith(PREFIX) && ".json.tmp" in it }
+
+    /** Tell about a failing automatic backup: once, then again each week it still fails (it's tried every day). */
+    fun shouldTell(toldMs: Long, nowMs: Long) = toldMs <= 0 || nowMs - toldMs >= WEEK_MS - SLACK_MS
 
     // --- Android parts ---
+
+    private const val CHANNEL = "backup"
+    private const val NOTIF = 43
+    private val lock = Mutex()
 
     private fun prefs(c: Context) = c.getSharedPreferences("backup", Context.MODE_PRIVATE)
 
@@ -67,11 +87,38 @@ object AutoBackup {
     }
 
     /** Runs a backup if one is due; returns true if it wrote one. */
-    suspend fun runIfDue(c: Context): Boolean =
-        if (isDue(enabled(c), folder(c) != null, lastMs(c), System.currentTimeMillis())) runNow(c) else false
+    suspend fun runIfDue(c: Context): Boolean = lock.withLock {
+        val now = System.currentTimeMillis()
+        if (!isDue(enabled(c), folder(c) != null, lastMs(c), now)) return false
+        val ok = write(c)
+        if (!ok && shouldTell(prefs(c).getLong("told", 0L), now)) {
+            prefs(c).edit { putLong("told", now) }
+            notifyFailed(c)
+        }
+        ok
+    }
+
+    /** Nobody is looking when the weekly backup runs: without this, a folder that's gone would only show in Settings. */
+    private fun notifyFailed(c: Context) {
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Backup problems", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When the automatic backup can't be saved" },
+        )
+        val open = PendingIntent.getActivity(
+            c, 206, Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = "The weekly backup couldn't be written to your folder. Open Settings › Backup to choose the folder again."
+        Notify.post(
+            c, NOTIF,
+            NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_stat_bloom).setContentTitle("Backup didn't work")
+                .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build(),
+        )
+    }
 
     /** Writes a backup into the folder now and prunes old ones. Returns false (and remembers why) on failure. */
-    suspend fun runNow(c: Context): Boolean {
+    suspend fun runNow(c: Context): Boolean = lock.withLock { write(c) }
+
+    private suspend fun write(c: Context): Boolean {
         val tree = folder(c) ?: return false
         val app = c.applicationContext as BatbloomApp
         return runCatching {
@@ -99,17 +146,25 @@ object AutoBackup {
             // Some storage (cloud drives) can't rename: then write the final file directly and drop the temporary one.
             if (runCatching { DocumentsContract.renameDocument(resolver, file, name) }.getOrNull() == null) {
                 val final = DocumentsContract.createDocument(resolver, parent, "application/json", name) ?: error("Couldn't create the backup file")
-                resolver.openOutputStream(final, "wt")!!.use { it.write(json.toByteArray()) }
+                try {
+                    resolver.openOutputStream(final, "wt")!!.use { it.write(json.toByteArray()) }
+                } catch (e: Exception) {
+                    // Half a file must not pass for a backup; the temporary one still has everything.
+                    runCatching { DocumentsContract.deleteDocument(resolver, final) }
+                    throw e
+                }
                 runCatching { DocumentsContract.deleteDocument(resolver, file) }
             }
 
             val names = existing.keys - name + name
-            toDelete(names.toList()).forEach { old ->
+            (toDelete(names.toList()) + leftovers(existing.keys)).forEach { old ->
                 existing[old]?.let { id -> runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) } }
             }
-            prefs(c).edit { putLong("last", System.currentTimeMillis()).remove("error") }
+            prefs(c).edit { putLong("last", System.currentTimeMillis()).remove("error").remove("told") }
+            NotificationManagerCompat.from(c).cancel(NOTIF)
             true
         }.getOrElse {
+            if (it is CancellationException) throw it // the app was closed meanwhile: tried again next time, not a failure
             prefs(c).edit { putString("error", it.message ?: "Backup failed") }
             false
         }

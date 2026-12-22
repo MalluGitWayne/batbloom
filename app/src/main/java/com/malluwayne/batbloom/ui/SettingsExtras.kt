@@ -269,7 +269,7 @@ fun BackgroundSection(refreshKey: Long) {
         }
         tip?.let { Text(it, fontSize = 13.sp) }
         CardLink({
-            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
+            openSystemScreen(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
         }) { Text("Open app info") }
     }
 }

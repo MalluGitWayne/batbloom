@@ -75,7 +75,7 @@ internal fun ReminderSettingsDialog(onClose: () -> Unit) {
                     }
                     androidx.compose.material3.Switch(roundup, { prefs.setRoundup(it); com.malluwayne.batbloom.meds.MedAlarms.scheduleRoundup(ctx) })
                 }
-                if (!DoseAlarms.canExact(ctx)) Text("Exact alarms are off, so reminders may be a few minutes late.", color = Muted, fontSize = 12.sp)
+                if (!com.malluwayne.batbloom.ExactAlarms.allowed(ctx)) Text("Exact alarms are off, so reminders may be a few minutes late.", color = Muted, fontSize = 12.sp)
                 StepRow("Snooze (minutes)", snooze, 5, 60, 5) { prefs.setSnoozeMinutes(it) }
                 StepRow("Varenicline: skip a missed dose if the next is within (hours)", close, 1, 8, 1) { prefs.setCloseHours(it) }
                 var testSent by remember { mutableStateOf(false) }

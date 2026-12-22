@@ -217,7 +217,7 @@ fun SettingsScreen(modifier: Modifier) {
             Text("Batbloom ${com.malluwayne.batbloom.update.Updates.appVersion(ctx)}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             Text("Data stays on this phone. Not a substitute for medical advice.", color = Muted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             TextButton({
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
+                openSystemScreen(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
             }) { Text("App info", fontSize = 13.sp) }
         }
     }

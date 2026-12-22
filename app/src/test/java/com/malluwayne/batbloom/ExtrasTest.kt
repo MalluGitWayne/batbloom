@@ -56,7 +56,7 @@ class ExtrasTest {
     @Test fun newBadges() {
         val b = com.malluwayne.batbloom.quit.Badges
         val f = com.malluwayne.batbloom.quit.FocusFacts(mcqTotal = 600, bestMock = 55, breathing = 1, medStreak = 7)
-        val e = b.earned(start, DoseSchedule(), null, facts = f)
+        val e = b.earned(start, DoseSchedule(LocalDate.of(2026, 11, 21)), null, facts = f)
         assertTrue(listOf("mcq500", "mock_pass", "breathe1", "meds7").all { it in e })
         assertTrue(listOf("mcq2000", "mock60", "breathe10", "meds30").none { it in e })
         assertEquals(b.all.size, b.all.map { it.id }.toSet().size)
@@ -174,7 +174,7 @@ class ExtrasTest {
             com.malluwayne.batbloom.data.MedLogEntity(4, 99, "${start}T08:00", "TAKEN", 1.0, ms(start.atTime(8, 0))), // deleted med: left out
         )
         val course = listOf(com.malluwayne.batbloom.data.DoseLogEntity("$start-AM", 5, 0.5, 1.0, "TAKEN", ms(start.atTime(8, 5))))
-        val e = com.malluwayne.batbloom.meds.MedHistory.entries(listOf(m), logs, course, DoseSchedule(), zone)
+        val e = com.malluwayne.batbloom.meds.MedHistory.entries(listOf(m), logs, course, DoseSchedule(LocalDate.of(2026, 11, 21)), zone)
         assertEquals(4, e.size)
         assertEquals(listOf(start.plusDays(1), start.plusDays(1), start, start), e.map { it.day }) // newest day first
         val late = e.first { it.scheduled == start.atTime(20, 0) }
@@ -217,7 +217,7 @@ class ExtrasTest {
 
     @Test fun pdfRows() {
         val med = MedEntity(id = 2, name = "Vitamin D", form = "Capsule", strength = 1000.0, unit = "IU", startDate = start.toString(), notes = "after food")
-        val rows = MedListPdf.rows(listOf(med, med.copy(id = 3, name = "Old", archived = true)), DoseSchedule(), LocalDate.of(2026, 11, 24))
+        val rows = MedListPdf.rows(listOf(med, med.copy(id = 3, name = "Old", archived = true)), DoseSchedule(LocalDate.of(2026, 11, 21)), LocalDate.of(2026, 11, 24))
         assertEquals(listOf("Varenicline", "Vitamin D"), rows.map { it.name })
         assertTrue(rows[1].detail.contains("1000 IU"))
         assertEquals("after food", rows[1].notes)

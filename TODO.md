@@ -41,6 +41,8 @@ Ticked = fixed on the branch `easy-to-use`.
 
 ## Features that must keep working
 
+Ticked = its screens open and its main actions work after this round (tests and by hand on a test phone). Not tried again by hand: sharing pictures and lists, leave detection with a real other app, Do Not Disturb, launcher shortcuts, and installing an update.
+
 - [x] **Home:** greeting, focus card (live timer while a session runs), medications, smoke-free, FMGE, achievements, garden; order and visibility from Settings; update notice.
 - [x] **Focus:** timer 10–120 min, Pomodoro with its plan, stopwatch; subject/tag, own tags; choose a plant; start, give up, stop, breaks, result; clock mode; leave detection and allowed apps; Do Not Disturb; add a forgotten session.
 - [x] **Garden:** plants with All/Today/This week; remove or clear wilted; count a cut-off session. **Stats:** week, streak, chart, insights, tags. **Awards:** score, almost there, groups, details, share.

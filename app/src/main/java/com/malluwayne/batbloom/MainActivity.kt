@@ -67,6 +67,10 @@ class MainActivity : ComponentActivity() {
         Updates.load(this)
         lifecycleScope.launch { Updates.dailyCheck(this@MainActivity) }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.malluwayne.batbloom.data.AutoBackup.runIfDue(this@MainActivity) }
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.malluwayne.batbloom.quit.DoseAlarms.remindMissed(applicationContext)
+            com.malluwayne.batbloom.meds.MedAlarms.remindMissed(applicationContext)
+        }
         // Closed mid-session and reopened within a few minutes: the session carries on.
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.malluwayne.batbloom.focus.LiveSessions.settle(this@MainActivity, canResume = true) }
         // Only a fresh launch acts on its intent. When Android rebuilds the activity (after the app was closed in

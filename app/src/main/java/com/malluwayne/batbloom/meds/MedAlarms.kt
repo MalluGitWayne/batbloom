@@ -245,9 +245,21 @@ object MedAlarms {
         val am = context.getSystemService(AlarmManager::class.java)
         val p = app(context).prefs
         if (next == null || !p.reminders.value || !p.medsTab.value) {
-            am.cancel(pi(context, ACTION_DUE, null, RC_NEXT)); return
+            am.cancel(pi(context, ACTION_DUE, null, RC_NEXT))
+            // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
+            if (next == null) ReminderLog.meds(context).set(null, 0) else ReminderLog.meds(context).clear()
+            return
         }
+        ReminderLog.meds(context).set(next.toString(), millis(next))
         setAlarm(context, millis(next), pi(context, ACTION_DUE, next.toString(), RC_NEXT))
+    }
+
+    /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth it. */
+    suspend fun remindMissed(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+        scheduleNext(context)
+        val at = ReminderLog.meds(context).takeMissed()?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return
+        if (now.isAfter(at.plusHours(REMIND_FOR_HOURS)) || DoseAlarms.isShowing(context, notifId(at))) return
+        notifyDue(context, at, followUp = false)
     }
 
     /**
@@ -257,6 +269,7 @@ object MedAlarms {
     suspend fun catchUp(context: Context, now: LocalDateTime = LocalDateTime.now()) {
         val p = app(context).prefs
         if (!p.reminders.value || !p.medsTab.value) return
+        ReminderLog.meds(context).takeMissed() // covered here
         val meds = app(context).db.meds().allNow()
         val times = MedSchedule.missedTimes(meds, now, REMIND_FOR_HOURS)
         times.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
@@ -437,6 +450,7 @@ class MedReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     MedAlarms.ACTION_DUE -> {
+                        at?.let { ReminderLog.meds(context).came(it.toString()) }
                         at?.let { MedAlarms.notifyDue(context, it, intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) }
                         // From this alarm's own time (not now), so a dose due while it was running late isn't skipped.
                         MedAlarms.scheduleNext(context, if (intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) LocalDateTime.now() else at ?: LocalDateTime.now())

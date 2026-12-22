@@ -1,0 +1,165 @@
+package com.malluwayne.batbloom
+
+import android.Manifest
+import android.app.NotificationManager
+import android.app.NotificationManager.Policy
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import com.malluwayne.batbloom.data.DoseStatus
+import com.malluwayne.batbloom.data.MedEntity
+import com.malluwayne.batbloom.focus.Dnd
+import com.malluwayne.batbloom.guard.Reminders
+import com.malluwayne.batbloom.meds.MedAlarms
+import com.malluwayne.batbloom.meds.MedSchedule
+import com.malluwayne.batbloom.meds.Meds
+import com.malluwayne.batbloom.meds.ReminderLog
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
+
+/** Batbloom and the phone around it: lost alarms, milestones, Do Not Disturb, launches from other apps. Emulator only. */
+class SystemTest {
+    @get:Rule val notifications: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+
+    private val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+    private val app get() = BatbloomApp.instance
+    private val nm get() = ctx.getSystemService(NotificationManager::class.java)
+
+    @Before fun setUp() { assumeEmulator() }
+    @After fun tearDown() { nm.cancelAll() }
+
+    private fun showing(title: String) = nm.activeNotifications.any { title in (it.notification.extras.getCharSequence("android.title") ?: "") }
+    private fun shows(title: String): Boolean { repeat(40) { if (showing(title)) return true; Thread.sleep(50) }; return false }
+
+    @Test fun aLostAlarmIsNoticedOnce() {
+        val log = ReminderLog(SeparatePrefs(ctx), "t")
+        try {
+            log.set("08:00", 1_000, now = 0)
+            log.set("08:00", 1_000, now = 500) // set again before its time
+            assertNull(log.takeMissed())
+            log.set("20:00", 5_000, now = 2_000) // 8:00 never came
+            assertEquals("08:00", log.takeMissed())
+            assertNull(log.takeMissed())
+            log.came("20:00")
+            log.set("next", 9_000, now = 6_000) // 20:00 did
+            assertNull(log.takeMissed())
+            // The app is started by the alarm itself: the next one is set just before it's delivered.
+            log.set("later", 12_000, now = 10_000); log.came("next")
+            assertNull(log.takeMissed())
+            log.set("x", 1, now = 13_000); log.clear() // switched off
+            assertNull(log.takeMissed())
+        } finally {
+            SeparatePrefs(ctx).getSharedPreferences("reminder_log", Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    @Test fun openingTheAppRemindsAboutADoseWhoseAlarmWasLost() = runBlocking {
+        val at = LocalDateTime.now().minusMinutes(20).truncatedTo(ChronoUnit.MINUTES)
+        assumeTrue("just after midnight", at.toLocalDate() == LocalDate.now())
+        val was = app.prefs.reminders.value
+        app.prefs.setReminders(true)
+        val id = Meds.save(ctx, MedEntity(name = "Lost med", form = "Tablet", times = "${LocalTime.from(at)}*1", startDate = LocalDate.now().toString()))
+        try {
+            // Added after its time: opening the app says nothing.
+            MedAlarms.remindMissed(ctx)
+            assertFalse(showing("Lost med"))
+            // Its alarm was set, then lost.
+            ReminderLog.meds(ctx).set(at.toString(), System.currentTimeMillis() - 20 * 60_000)
+            MedAlarms.remindMissed(ctx)
+            assertTrue(shows("Lost med"))
+            nm.cancelAll()
+            MedAlarms.remindMissed(ctx)
+            assertFalse("only once", showing("Lost med"))
+            // Logged meanwhile: nothing to say.
+            Meds.mark(ctx, MedSchedule.dosesOn(listOf(app.db.meds().get(id)!!), LocalDate.now()).single(), DoseStatus.TAKEN)
+            ReminderLog.meds(ctx).set("x", 0); ReminderLog.meds(ctx).set(at.toString(), System.currentTimeMillis() - 20 * 60_000)
+            MedAlarms.remindMissed(ctx)
+            assertFalse(showing("Lost med"))
+        } finally {
+            Meds.delete(ctx, id); app.prefs.setReminders(was)
+        }
+    }
+
+    @Test fun aMilestonePassedWhileThePhoneWasOffIsAnnouncedOnce() {
+        val sp = ctx.getSharedPreferences("milestones", Context.MODE_PRIVATE)
+        val quit = app.prefs.quitDate.value
+        val time = app.prefs.quitTime.value
+        try {
+            // A quit day entered long after the fact: its old milestones stay quiet.
+            app.prefs.setQuitTime(LocalTime.MIDNIGHT); app.prefs.setQuitDate(LocalDate.now().minusDays(15))
+            assertFalse(showing("smoke-free!"))
+            // One that was being waited for has passed.
+            sp.edit().putLong("due", System.currentTimeMillis() - 60_000).commit()
+            Reminders.scheduleMilestone(ctx)
+            assertTrue(shows("2 weeks smoke-free!"))
+            nm.cancelAll()
+            sp.edit().putLong("due", System.currentTimeMillis() - 60_000).commit()
+            Reminders.scheduleMilestone(ctx)
+            assertFalse(showing("smoke-free!"))
+        } finally {
+            app.prefs.setQuitTime(time); app.prefs.setQuitDate(quit)
+        }
+    }
+
+    @Test fun doNotDisturbComesBackAsItWas() {
+        shell("cmd notification allow_dnd ${ctx.packageName}")
+        var i = 0
+        while (!Dnd.hasAccess(ctx) && i++ < 40) Thread.sleep(50)
+        assumeTrue("no Do Not Disturb access here", Dnd.hasAccess(ctx) && Build.VERSION.SDK_INT >= 30)
+        val before = nm.notificationPolicy
+        val on = Dnd.enabled(ctx)
+        try {
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            Thread.sleep(300)
+            val mine = Policy(
+                Policy.PRIORITY_CATEGORY_CALLS or Policy.PRIORITY_CATEGORY_CONVERSATIONS, Policy.PRIORITY_SENDERS_STARRED, Policy.PRIORITY_SENDERS_CONTACTS,
+                Policy.SUPPRESSED_EFFECT_PEEK or Policy.SUPPRESSED_EFFECT_STATUS_BAR, Policy.CONVERSATION_SENDERS_IMPORTANT,
+            )
+            nm.notificationPolicy = mine
+            Thread.sleep(300)
+            val set = nm.notificationPolicy
+            Dnd.setEnabled(ctx, true)
+            Dnd.start(ctx)
+            Thread.sleep(300)
+            assertTrue(Dnd.active(ctx))
+            assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+            Dnd.restore(ctx)
+            Thread.sleep(300)
+            assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+            val after = nm.notificationPolicy
+            assertEquals(set.suppressedVisualEffects, after.suppressedVisualEffects)
+            assertEquals(set.priorityConversationSenders, after.priorityConversationSenders)
+            assertEquals(set.priorityCategories, after.priorityCategories)
+        } finally {
+            Dnd.restore(ctx); Dnd.setEnabled(ctx, on)
+            nm.notificationPolicy = before
+            shell("cmd notification disallow_dnd ${ctx.packageName}")
+        }
+    }
+
+    @Test fun onlyBatbloomsOwnLaunchersCarryTheMark() {
+        fun intent(a: String) = Intent(ctx, MainActivity::class.java).setAction(a)
+        assertFalse(LaunchMark.isOurs(ctx, intent(MainActivity.ACTION_FOCUS)))
+        assertFalse(LaunchMark.isOurs(ctx, intent(MainActivity.ACTION_FOCUS).putExtra("batbloom.mark", "guess")))
+        assertTrue(LaunchMark.isOurs(ctx, LaunchMark.add(ctx, intent(MainActivity.ACTION_FOCUS))))
+    }
+
+    private fun shell(cmd: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).let { ParcelFileDescriptor.AutoCloseInputStream(it).use { s -> s.readBytes() } }
+    }
+}

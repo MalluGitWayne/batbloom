@@ -14,6 +14,7 @@ import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.data.DoseStatus
+import com.malluwayne.batbloom.meds.ReminderLog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
@@ -85,10 +86,22 @@ object DoseAlarms {
         val next = prefs.schedule.value.nextSlot(now)
         if (!prefs.reminders.value || next == null) {
             am.cancel(receiverIntent(context, ACTION_DUE, null, RC_NEXT))
+            // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
+            if (prefs.reminders.value && prefs.schedule.value.on) ReminderLog.course(context).set(null, 0) else ReminderLog.course(context).clear()
             return
         }
         val at = prefs.schedule.value.timeOf(next, now.zone).toInstant().toEpochMilli()
+        ReminderLog.course(context).set(next.key, at)
         setAlarm(context, at, receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
+    }
+
+    /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth taking. */
+    suspend fun remindMissed(context: Context) {
+        scheduleNext(context)
+        val key = ReminderLog.course(context).takeMissed() ?: return
+        val a = app(context)
+        val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value)?.takeIf { it.key == key } ?: return
+        if (a.repo.doseStatus(key) == null && !isShowing(context, notifId(key))) notifyDose(context, slot)
     }
 
     /** Switches the varenicline course on or off. Off, its reminders go too, also one that's showing. */
@@ -125,6 +138,7 @@ object DoseAlarms {
     suspend fun catchUp(context: Context) {
         val a = app(context)
         if (!a.prefs.reminders.value) return
+        ReminderLog.course(context).takeMissed() // covered here
         val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value) ?: return
         if (a.repo.doseStatus(slot.key) != null || isShowing(context, notifId(slot.key))) return
         notifyDose(context, slot)
@@ -293,6 +307,7 @@ class DoseReceiver : BroadcastReceiver() {
                 val slot = key?.let { DoseAlarms.slotFor(context, it) }
                 when (intent.action) {
                     DoseAlarms.ACTION_DUE -> {
+                        key?.let { ReminderLog.course(context).came(it) }
                         if (slot != null && app.repo.doseStatus(slot.key) == null) DoseAlarms.notifyDose(context, slot)
                         DoseAlarms.scheduleNext(context)
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)

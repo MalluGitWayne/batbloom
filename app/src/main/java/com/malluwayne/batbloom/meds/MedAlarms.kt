@@ -1,7 +1,6 @@
 package com.malluwayne.batbloom.meds
 
 import androidx.core.content.edit
-import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +10,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.ExactAlarms
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.data.DoseStatus
@@ -219,11 +219,8 @@ object MedAlarms {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun setAlarm(context: Context, atMs: Long, p: PendingIntent) {
-        val am = context.getSystemService(AlarmManager::class.java)
-        if (DoseAlarms.canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, p)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, p)
-    }
+    /** Medication reminders are on, and so is the Meds tab. */
+    private fun on(context: Context) = app(context).prefs.let { it.reminders.value && it.medsTab.value }
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun notifId(at: LocalDateTime) = 30_000 + (at.toString().hashCode() and 0xFFFF)
@@ -236,28 +233,26 @@ object MedAlarms {
         val now = java.time.ZonedDateTime.now(zone)
         val time = if (force) now.plusMinutes(minutes)
             else com.malluwayne.batbloom.quit.Doses.remindAgainAt(at.atZone(zone), now, minutes, windowHours = REMIND_FOR_HOURS) ?: return
-        setAlarm(context, time.toInstant().toEpochMilli(), againPi(context, at))
+        ExactAlarms.set(context, time.toInstant().toEpochMilli(), againPi(context, at))
     }
 
     private fun stopReminding(context: Context, at: LocalDateTime) {
         NotificationManagerCompat.from(context).cancel(notifId(at))
-        context.getSystemService(AlarmManager::class.java).cancel(againPi(context, at))
+        ExactAlarms.cancel(context, againPi(context, at))
     }
 
     suspend fun scheduleNext(context: Context, after: LocalDateTime = LocalDateTime.now()) {
         scheduleRoundup(context)
         val meds = app(context).db.meds().allNow()
         val next = MedSchedule.nextTime(meds, minOf(after, LocalDateTime.now()))
-        val am = context.getSystemService(AlarmManager::class.java)
-        val p = app(context).prefs
-        if (next == null || !p.reminders.value || !p.medsTab.value) {
-            am.cancel(pi(context, ACTION_DUE, null, RC_NEXT))
+        if (next == null || !on(context)) {
+            ExactAlarms.cancel(context, pi(context, ACTION_DUE, null, RC_NEXT))
             // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
             if (next == null) ReminderLog.meds(context).set(null, 0) else ReminderLog.meds(context).clear()
             return
         }
         ReminderLog.meds(context).set(next.toString(), millis(next))
-        setAlarm(context, millis(next), pi(context, ACTION_DUE, next.toString(), RC_NEXT))
+        ExactAlarms.set(context, millis(next), pi(context, ACTION_DUE, next.toString(), RC_NEXT))
     }
 
     /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth it. */
@@ -273,8 +268,7 @@ object MedAlarms {
      * alarm never fired), for up to 3 hours after each, unless they're logged or already showing.
      */
     suspend fun catchUp(context: Context, now: LocalDateTime = LocalDateTime.now()) {
-        val p = app(context).prefs
-        if (!p.reminders.value || !p.medsTab.value) return
+        if (!on(context)) return
         ReminderLog.meds(context).takeMissed() // covered here
         val meds = app(context).db.meds().allNow()
         val times = MedSchedule.missedTimes(meds, now, REMIND_FOR_HOURS)
@@ -283,7 +277,7 @@ object MedAlarms {
 
     suspend fun notifyDue(context: Context, at: LocalDateTime, followUp: Boolean) {
         // A follow-up or snooze set before reminders (or the Meds tab) were switched off still arrives: ignore it.
-        if (!app(context).prefs.reminders.value || !app(context).prefs.medsTab.value) return
+        if (!on(context)) return
         val open = Meds.openAt(context, at)
         if (open.isEmpty()) return
         val time = DateTimeFormatter.ofPattern("h:mm a").format(at)
@@ -397,14 +391,13 @@ object MedAlarms {
 
     /** The evening round-up at 9 PM: one nudge for anything earlier today that's still not logged. */
     fun scheduleRoundup(context: Context) {
-        val p = app(context).prefs
         val roundup = pi(context, ACTION_ROUNDUP, null, 504)
-        if (!p.reminders.value || !p.roundup.value || !p.medsTab.value) {
-            context.getSystemService(AlarmManager::class.java).cancel(roundup); return
+        if (!on(context) || !app(context).prefs.roundup.value) {
+            ExactAlarms.cancel(context, roundup); return
         }
         val now = LocalDateTime.now()
         val today9 = now.toLocalDate().atTime(ROUNDUP_HOUR, 0)
-        setAlarm(context, millis(if (today9.isAfter(now)) today9 else today9.plusDays(1)), roundup)
+        ExactAlarms.set(context, millis(if (today9.isAfter(now)) today9 else today9.plusDays(1)), roundup)
     }
 
     /** Names of today's doses, medications and varenicline, whose time has passed without a log. */
@@ -420,8 +413,7 @@ object MedAlarms {
     }
 
     suspend fun postRoundup(context: Context) {
-        val p = app(context).prefs
-        if (!p.reminders.value || !p.roundup.value || !p.medsTab.value) return
+        if (!on(context) || !app(context).prefs.roundup.value) return
         val names = unloggedToday(context)
         if (names.isEmpty()) return
         val openApp = PendingIntent.getActivity(
@@ -441,7 +433,7 @@ object MedAlarms {
 
     /** A test reminder a minute from now, through the same alarm path as real doses: proves the phone lets it through. */
     fun scheduleTest(context: Context) {
-        setAlarm(context, System.currentTimeMillis() + 60_000, pi(context, ACTION_TEST, null, 503))
+        ExactAlarms.set(context, System.currentTimeMillis() + 60_000, pi(context, ACTION_TEST, null, 503))
     }
 
     fun postTest(context: Context) {

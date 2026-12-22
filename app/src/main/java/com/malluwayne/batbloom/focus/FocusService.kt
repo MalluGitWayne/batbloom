@@ -430,11 +430,8 @@ class FocusService : Service() {
 
     private fun scheduleAlarm(at: Long) {
         // Exact when allowed, so a round blooms and the next one starts on time even in a pocket.
-        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
         // On the uptime clock too, so a changed wall clock doesn't move it.
-        val atElapsed = anchorElapsed + (at - anchorWall)
-        if (com.malluwayne.batbloom.quit.DoseAlarms.canExact(this)) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, atElapsed, alarmIntent())
-        else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, atElapsed, alarmIntent())
+        com.malluwayne.batbloom.ExactAlarms.set(this, anchorElapsed + (at - anchorWall), alarmIntent(), AlarmManager.ELAPSED_REALTIME_WAKEUP)
     }
 
     private fun cancelAlarm() {

@@ -1,16 +1,15 @@
 package com.malluwayne.batbloom.quit
 
-import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.ExactAlarms
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.data.DoseStatus
@@ -63,38 +62,26 @@ object DoseAlarms {
         return schedule.slotsOn(date).firstOrNull { it.morning == morning }
     }
 
-    fun canExact(context: Context): Boolean {
-        val am = context.getSystemService(AlarmManager::class.java)
-        return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
-    }
-
     private fun receiverIntent(context: Context, action: String, key: String?, rc: Int) = PendingIntent.getBroadcast(
         context, rc,
         Intent(context, DoseReceiver::class.java).setAction(action).apply { key?.let { putExtra(EXTRA_KEY, it) } },
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun setAlarm(context: Context, at: Long, pi: PendingIntent) {
-        val am = context.getSystemService(AlarmManager::class.java)
-        if (canExact(context)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-    }
-
     /** (Re)schedules the alarm for the next dose; cancels it when reminders are off or the course is over. */
     fun scheduleNext(context: Context) {
         val prefs = app(context).prefs
-        val am = context.getSystemService(AlarmManager::class.java)
         val now = ZonedDateTime.now()
         val next = prefs.schedule.value.nextSlot(now)
         if (!prefs.reminders.value || next == null) {
-            am.cancel(receiverIntent(context, ACTION_DUE, null, RC_NEXT))
+            ExactAlarms.cancel(context, receiverIntent(context, ACTION_DUE, null, RC_NEXT))
             // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
             if (prefs.reminders.value && prefs.schedule.value.on) ReminderLog.course(context).set(null, 0) else ReminderLog.course(context).clear()
             return
         }
         val at = prefs.schedule.value.timeOf(next, now.zone).toInstant().toEpochMilli()
         ReminderLog.course(context).set(next.key, at)
-        setAlarm(context, at, receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
+        ExactAlarms.set(context, at, receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
     }
 
     /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth taking. */
@@ -112,7 +99,7 @@ object DoseAlarms {
         val today = LocalDate.now()
         if (!on) listOf(today.minusDays(1), today).flatMap { prefs.schedule.value.slotsOn(it) }.forEach {
             cancelDoseNotification(context, it.key)
-            context.getSystemService(AlarmManager::class.java).cancel(againPi(context, it.key))
+            ExactAlarms.cancel(context, againPi(context, it.key))
         }
         prefs.setCourseOn(on)
         if (on) com.malluwayne.batbloom.Nav.wantNotifications(context)
@@ -199,7 +186,7 @@ object DoseAlarms {
         val due = s.timeOf(slot, zone)
         val next = s.slotsFrom(slot.date).map { s.timeOf(it, zone) }.firstOrNull { it.isAfter(due) }
         val at = Doses.remindAgainAt(due, ZonedDateTime.now(zone), minutes, next, prefs.closeHours.value, windowHours) ?: return
-        setAlarm(context, at.toInstant().toEpochMilli(), againPi(context, slot.key))
+        ExactAlarms.set(context, at.toInstant().toEpochMilli(), againPi(context, slot.key))
     }
 
     private fun notifId(key: String) = 100_000 + (key.hashCode() and 0xFFFF)
@@ -253,7 +240,7 @@ object DoseAlarms {
         }
         if (status != null) {
             cancelDoseNotification(context, slot.key)
-            context.getSystemService(AlarmManager::class.java).cancel(againPi(context, slot.key))
+            ExactAlarms.cancel(context, againPi(context, slot.key))
         }
         checkStock(context)
         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)

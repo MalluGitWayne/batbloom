@@ -68,10 +68,7 @@ object Reminders {
 
     /** At [at] on the dot when the phone allows exact alarms; an inexact one could come hours late. */
     private fun setAt(c: Context, at: ZonedDateTime, pi: PendingIntent) {
-        val am = c.getSystemService(AlarmManager::class.java)
-        val ms = at.toInstant().toEpochMilli()
-        if (com.malluwayne.batbloom.quit.DoseAlarms.canExact(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
+        com.malluwayne.batbloom.ExactAlarms.set(c, at.toInstant().toEpochMilli(), pi)
     }
 
     /**
@@ -131,8 +128,7 @@ object Reminders {
         if (next == null) { am.cancel(pi); sp.edit { clear() }; return }
         val at = start.plus(next.after).toInstant().toEpochMilli()
         sp.edit { putLong("start", startMs).putLong("due", at) }
-        if (com.malluwayne.batbloom.quit.DoseAlarms.canExact(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        com.malluwayne.batbloom.ExactAlarms.set(c, at, pi)
     }
 
     /** Tells you about the milestone just reached (the latest one, if the phone was off for a while). */

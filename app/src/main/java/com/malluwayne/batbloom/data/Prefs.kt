@@ -95,6 +95,13 @@ class Prefs(context: Context) {
         runCatching { com.malluwayne.batbloom.widget.BloomWidget.refresh(com.malluwayne.batbloom.BatbloomApp.instance) }
     }
 
+    /** Takes back a slip logged by mistake. */
+    fun removeSlip(at: Long) {
+        val l = _slips.value - at
+        sp.edit { putStringSet("slips", l.map { it.toString() }.toSet()) }; _slips.value = l
+        runCatching { com.malluwayne.batbloom.widget.BloomWidget.refresh(com.malluwayne.batbloom.BatbloomApp.instance) }
+    }
+
     /** Whether the Exam tab shows. Off also pauses the daily study reminder. */
     private val _examTab = MutableStateFlow(sp.getBoolean("exam_tab", true))
     val examTab: StateFlow<Boolean> = _examTab

@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +39,6 @@ import com.malluwayne.batbloom.stats.Treat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** Short, general tips; one a day. */
@@ -74,7 +72,7 @@ fun QuitScreen(modifier: Modifier) {
     val zone = ZoneId.systemDefault()
     val now = Instant.ofEpochMilli(nowMs).atZone(zone)
     val today = now.toLocalDate()
-    var setup by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
     var breathe by remember { mutableStateOf(false) }
     val askBreathe by com.malluwayne.batbloom.Nav.breathe.collectAsState()
     LaunchedEffect(askBreathe) { if (askBreathe) { breathe = true; com.malluwayne.batbloom.Nav.breathe.value = false } }
@@ -94,7 +92,8 @@ fun QuitScreen(modifier: Modifier) {
         page == "health" && start != null && passed != null -> MilestonesPage(modifier, start, passed) { page = "" }
         page == "savings" && progress != null -> SavingsPage(modifier, progress, smoking, treat) { page = "" }
         page == "cravings" && cravings.isNotEmpty() -> CravingsPage(modifier, cravings, today, zone) { page = "" }
-        else -> Page(modifier, gap = Space.m) {
+        page == "edit" -> QuitEditPage(modifier) { page = "" }
+        else -> Page(modifier, gap = Space.m, scroll = scroll) {
             ScreenHeader(
                 "Quit",
                 when {
@@ -102,16 +101,16 @@ fun QuitScreen(modifier: Modifier) {
                     start.isAfter(now) -> "Quit day: " + since.format(start)
                     else -> "Smoke-free since " + since.format(start)
                 },
-            ) { TextButton({ setup = true }) { Text("Edit") } }
+            ) { TextButton({ page = "edit" }) { Text("Edit") } }
 
             if (start == null || passed == null || progress == null) SectionCard {
                 Text("Ready to quit?", style = MaterialTheme.typography.titleLarge)
                 Text("Pick your quit day, or start now. Batbloom counts your smoke-free time, the money you save and your health milestones.", color = Muted)
-                PrimaryButton("I've quit now") { prefs.quitNow() }
-                TextButton({ setup = true }, Modifier.fillMaxWidth()) { Text("Pick a day") }
+                PrimaryButton("I've quit now") { changeQuit(prefs, "Your smoke-free time starts now") { prefs.quitNow() } }
+                TextButton({ page = "edit" }, Modifier.fillMaxWidth()) { Text("Pick a day") }
             }
             else {
-                SmokeFreeCard(start, passed, onQuitNow = { prefs.quitNow() }, onBreathe = { breathe = true }, onSlip = { slipAsk = true })
+                SmokeFreeCard(start, passed, onQuitNow = { changeQuit(prefs, "Your smoke-free time starts now") { prefs.quitNow() } }, onBreathe = { breathe = true }, onSlip = { slipAsk = true })
                 if (slips.isNotEmpty()) Text(
                     "${slips.size} slip${if (slips.size == 1) "" else "s"} logged, last ${sinceLabel(nowMs - slips.last())}. Every smoke-free day still counts.",
                     Modifier.fillMaxWidth(), color = Muted, style = MaterialTheme.typography.bodySmall,
@@ -119,7 +118,7 @@ fun QuitScreen(modifier: Modifier) {
             }
 
             // Not set up yet: a gentle prompt instead of a dialog that pops up on its own.
-            if (!setupDone) Group { NavRow("Set up your tracker", "Add how much you smoked and what a pack costs, for your savings.") { setup = true } }
+            if (!setupDone) Group { NavRow("Set up your tracker", "Add how much you smoked and what a pack costs, for your savings.") { page = "edit" } }
 
             if (start != null && passed != null && progress != null) Group {
                 NavRow("Health milestones", "${com.malluwayne.batbloom.quit.Milestones.reached(passed).size} of ${com.malluwayne.batbloom.quit.Milestones.all.size} reached") { page = "health" }
@@ -156,7 +155,6 @@ fun QuitScreen(modifier: Modifier) {
         }
     }
 
-    if (setup) QuitSetupDialog(firstRun = !setupDone) { saved -> setup = false; if (saved) { prefs.setSmokingSetupDone(); com.malluwayne.batbloom.Nav.wantNotifications(ctx) } }
     if (breathe) BreathingDialog { done, trigger ->
         breathe = false
         trigger?.let { prefs.addCraving(com.malluwayne.batbloom.quit.Craving(System.currentTimeMillis(), it)) }
@@ -166,8 +164,21 @@ fun QuitScreen(modifier: Modifier) {
         onDismissRequest = { slipAsk = false },
         title = { Text("It happens") },
         text = { Text("A slip isn't a failure. Most people who quit for good slipped along the way. Do you want to keep your smoke-free time, or start again from now?") },
-        confirmButton = { TextButton({ prefs.addSlip(System.currentTimeMillis()); slipAsk = false }) { Text("Keep my progress") } },
-        dismissButton = { TextButton({ prefs.addSlip(System.currentTimeMillis()); prefs.quitNow(); slipAsk = false }) { Text("Restart from now") } },
+        confirmButton = {
+            TextButton({
+                val at = System.currentTimeMillis()
+                prefs.addSlip(at); slipAsk = false
+                Notice.show("Slip logged. Your progress is kept.") { prefs.removeSlip(at) }
+            }) { Text("Keep my progress") }
+        },
+        dismissButton = {
+            TextButton({
+                val at = System.currentTimeMillis()
+                val day = prefs.quitDate.value; val time = prefs.quitTime.value
+                prefs.addSlip(at); prefs.quitNow(); slipAsk = false
+                Notice.show("Your smoke-free time starts now") { prefs.removeSlip(at); prefs.setQuitDate(day); prefs.setQuitTime(time) }
+            }) { Text("Restart from now") }
+        },
     )
 }
 
@@ -218,85 +229,76 @@ private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
     }
 }
 
-/** Everything about your quit in one place. [onClose] gets true when saved. */
+/** Does [change] to the quit day or time, and offers to put both back. */
+private fun changeQuit(prefs: com.malluwayne.batbloom.data.Prefs, said: String, change: () -> Unit) {
+    val day = prefs.quitDate.value
+    val time = prefs.quitTime.value
+    change()
+    Notice.show(said) { prefs.setQuitDate(day); prefs.setQuitTime(time) }
+}
+
+/** An amount of money as it was typed: "340", "12.5". */
+private fun plainAmount(d: Double): String = java.math.BigDecimal(d).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+/** Everything about your quit in one place. Each thing is saved as you change it; a number that can't be right says so and isn't. */
 @Composable
-private fun QuitSetupDialog(firstRun: Boolean, onClose: (Boolean) -> Unit) {
+private fun QuitEditPage(modifier: Modifier, onBack: () -> Unit) {
+    val ctx = LocalContext.current
     val prefs = BatbloomApp.instance.prefs
-    // "I've quit now" and "Clear" reset your smoke-free time at once, so they ask first.
-    var confirm by remember { mutableStateOf<String?>(null) }
-    confirm?.let { what ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(if (what == "now") "Restart from now?" else "Clear your quit day?") },
-            text = { Text(if (what == "now") "Your smoke-free time starts again from this moment." else "Your smoke-free time and milestones reset until you set a new quit day.") },
-            confirmButton = { TextButton({ if (what == "now") prefs.quitNow() else prefs.setQuitDate(null); confirm = null }) { Text(if (what == "now") "Restart" else "Clear") } },
-            dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
-        )
-    }
     val quit by prefs.quitDate.collectAsState()
     val quitTime by prefs.quitTime.collectAsState()
-    val smoking by prefs.smoking.collectAsState()
-    val reason by prefs.quitReason.collectAsState()
-    val treat by prefs.treat.collectAsState()
-    var perDay by remember { mutableStateOf(smoking.perDay.toString()) }
-    var pack by remember { mutableStateOf(smoking.packSize.toString()) }
-    var price by remember { mutableStateOf(smoking.packPrice.roundToInt().toString()) }
-    var why by remember { mutableStateOf(reason) }
-    var treatName by remember { mutableStateOf(treat.name) }
-    var treatPrice by remember { mutableStateOf(if (treat.price > 0) treat.price.roundToInt().toString() else "") }
+    val tips by prefs.quitTips.collectAsState()
+    val smoking = prefs.smoking.value
+    val treat = prefs.treat.value
+    var perDay by rememberSaveable { mutableStateOf(smoking.perDay.toString()) }
+    var pack by rememberSaveable { mutableStateOf(smoking.packSize.toString()) }
+    var price by rememberSaveable { mutableStateOf(plainAmount(smoking.packPrice)) }
+    var why by rememberSaveable { mutableStateOf(prefs.quitReason.value) }
+    var treatName by rememberSaveable { mutableStateOf(treat.name) }
+    var treatPrice by rememberSaveable { mutableStateOf(if (treat.price > 0) plainAmount(treat.price) else "") }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
-    var tips by remember { mutableStateOf(prefs.quitTips.value) }
-    val fmt = remember { DateTimeFormatter.ofPattern("EEE d MMM yyyy") }
-    val tf = remember { DateTimeFormatter.ofPattern("h:mm a") }
 
-    fun save() {
+    fun saveSmoking() {
+        val now = prefs.smoking.value
         prefs.setSmoking(
-            smoking.copy(
-                perDay = perDay.toIntOrNull()?.takeIf { it >= 0 } ?: smoking.perDay,
-                packSize = pack.toIntOrNull()?.takeIf { it > 0 } ?: smoking.packSize,
-                packPrice = price.toDoubleOrNull() ?: smoking.packPrice,
+            now.copy(
+                perDay = perDay.toIntOrNull() ?: now.perDay,
+                packSize = pack.toIntOrNull()?.takeIf { it > 0 } ?: now.packSize,
+                packPrice = price.toDoubleOrNull() ?: now.packPrice,
             ),
         )
-        prefs.setQuitReason(why.trim())
-        prefs.setTreat(Treat(treatName.trim(), treatPrice.toDoubleOrNull() ?: 0.0))
-        prefs.setQuitTips(tips)
-        onClose(true)
+        prefs.setSmokingSetupDone()
+    }
+    fun saveTreat() = prefs.setTreat(Treat(treatName.trim(), treatPrice.toDoubleOrNull() ?: 0.0))
+    val leave = {
+        if (prefs.smokingSetupDone.value) com.malluwayne.batbloom.Nav.wantNotifications(ctx)
+        onBack()
     }
 
-    AlertDialog(
-        onDismissRequest = { onClose(false) },
-        title = { Text(if (firstRun) "Set up your quit tracker" else "Your quit") },
-        confirmButton = { TextButton(::save) { Text("Save") } },
-        dismissButton = { TextButton({ onClose(false) }) { Text(if (firstRun) "Later" else "Cancel") } },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Quit day", Modifier.weight(1f))
-                    TextButton({ pickDate = true }) { Text(quit?.let { fmt.format(it) } ?: "Set") }
-                }
-                if (quit != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Last cigarette at", Modifier.weight(1f))
-                    TextButton({ pickTime = true }) { Text(tf.format(quitTime)) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ if (quit == null) prefs.quitNow() else confirm = "now" }) { Text("I've quit now") }
-                    if (quit != null) TextButton({ confirm = "clear" }) { Text("Clear") }
-                }
-                NumberBox("Cigarettes a day (before quitting)", perDay, whole = true) { perDay = it }
-                NumberBox("Cigarettes per pack", pack, whole = true) { pack = it }
-                NumberBox("Price per pack (₹)", price) { price = it }
-                OutlinedTextField(why, { why = it.take(120) }, Modifier.fillMaxWidth(), label = { Text("Why I'm quitting") }, placeholder = { Text("e.g. To breathe easy on my runs") })
-                OutlinedTextField(treatName, { treatName = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Treat I'm saving for") }, placeholder = { Text("e.g. New headphones") })
-                NumberBox("Treat price (₹)", treatPrice) { treatPrice = it }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Show tips", Modifier.weight(1f))
-                    androidx.compose.material3.Switch(tips, { tips = it })
-                }
-            }
-        },
-    )
-    if (pickDate) DateDialog(quit ?: java.time.LocalDate.now(), { pickDate = false }) { prefs.setQuitDate(it) }
+    SubPage("Your quit", "Quit", modifier, onBack = leave) {
+        Group {
+            ValueRow("Quit day", quit?.let { DateTimeFormatter.ofPattern("EEE d MMM yyyy").format(it) } ?: "Set") { pickDate = true }
+            if (quit != null) { RowLine(); ValueRow("Last cigarette at", DateTimeFormatter.ofPattern("h:mm a").format(quitTime)) { pickTime = true } }
+            RowLine()
+            ActionRow(if (quit == null) "I've quit now" else "Restart from now") { changeQuit(prefs, "Your smoke-free time starts now") { prefs.quitNow() } }
+            if (quit != null) { RowLine(); ActionRow("Clear the quit day") { changeQuit(prefs, "Quit day cleared") { prefs.setQuitDate(null) } } }
+        }
+        SectionTitle("Before you quit")
+        NumberBox("Cigarettes a day", perDay, whole = true, error = if (perDay.isBlank()) "Enter a number" else null) { perDay = it; saveSmoking() }
+        NumberBox("Cigarettes per pack", pack, whole = true, error = if ((pack.toIntOrNull() ?: 0) < 1) "Enter 1 or more" else null) { pack = it; saveSmoking() }
+        NumberBox("Price per pack (₹)", price, error = if (price.toDoubleOrNull() == null) "Enter a price" else null) { price = it; saveSmoking() }
+        SectionTitle("To keep you going")
+        val sentences = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)
+        OutlinedTextField(why, { why = it.take(120); prefs.setQuitReason(why.trim()) }, Modifier.fillMaxWidth(), label = { Text("Why I'm quitting") }, placeholder = { Text("e.g. To breathe easy on my runs") }, keyboardOptions = sentences)
+        OutlinedTextField(treatName, { treatName = it.take(40); saveTreat() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Treat I'm saving for") }, placeholder = { Text("e.g. New headphones") }, keyboardOptions = sentences)
+        if (treatName.isNotBlank() || treatPrice.isNotBlank()) {
+            NumberBox("Treat price (₹)", treatPrice, error = if ((treatPrice.toDoubleOrNull() ?: 0.0) <= 0) "Add a price to see how close you are" else null) { treatPrice = it; saveTreat() }
+        }
+        Group { SwitchRow("Show tips", null, tips) { prefs.setQuitTips(it) } }
+        Note("Saved as you go.")
+    }
+    if (pickDate) DateDialog(quit ?: java.time.LocalDate.now(), { pickDate = false }) { prefs.setQuitDate(it); prefs.setSmokingSetupDone() }
     if (pickTime) TimeDialog(quitTime, { pickTime = false }) { prefs.setQuitTime(it) }
 }
 

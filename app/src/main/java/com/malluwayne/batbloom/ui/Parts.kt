@@ -280,11 +280,12 @@ fun Note(text: String, color: Color = Muted) = Text(text, Modifier.fillMaxWidth(
 /**
  * A short task or choice, from the bottom of the screen where the thumb is: its name, its content, and one button.
  * [onDone] says whether the sheet may close (false: something still has to be put right). [content] gets a way to close
- * it, for choices that need no button ([done] = null).
+ * it, for choices that need no button ([done] = null). [leave] is the way out at the top; null when everything is saved
+ * as it's changed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, done: String? = "Done", enabled: Boolean = true, onDone: () -> Boolean = { true }, content: @Composable ColumnScope.(() -> Unit) -> Unit) {
+fun Sheet(title: String, onClose: () -> Unit, done: String? = "Done", leave: String? = "Cancel", onDone: () -> Boolean = { true }, content: @Composable ColumnScope.(() -> Unit) -> Unit) {
     // Opens fully: no half-open step.
     val state = androidx.compose.material3.rememberBottomSheetState(
         androidx.compose.material3.SheetValue.Hidden, setOf(androidx.compose.material3.SheetValue.Hidden, androidx.compose.material3.SheetValue.Expanded),
@@ -294,11 +295,14 @@ fun Sheet(title: String, onClose: () -> Unit, done: String? = "Done", enabled: B
     val close: () -> Unit = { if (!closing) { closing = true; scope.launch { state.hide() }.invokeOnCompletion { onClose() } } }
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = state) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.m).padding(bottom = Space.m), Arrangement.spacedBy(Space.m)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                if (leave != null) TextButton(close) { Text(leave) }
+            }
             // Scrolls when it's long; the button stays in reach.
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { content(close) }
             // Once, however fast it's tapped.
-            if (done != null) PrimaryButton(done, enabled = enabled) { if (!closing && onDone()) close() }
+            if (done != null) PrimaryButton(done) { if (!closing && onDone()) close() }
         }
     }
 }

@@ -116,6 +116,12 @@ fun MedsScreen(modifier: Modifier) {
     var askLog by remember { mutableStateOf<MedEntity?>(null) }
     var sheet by remember { mutableStateOf<List<String>?>(null) }
 
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun take(doses: List<DoseItem>) {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        logDoses(ctx, doses.map { it to DoseStatus.TAKEN }, System.currentTimeMillis())
+    }
+
     val medLogs = remember(logs) { com.malluwayne.batbloom.meds.DoseLogs(logs) }
     val courseByKey = courseLogs.associateBy { it.key }
     fun itemsOn(d: LocalDate): List<DoseItem> = buildList {
@@ -204,12 +210,12 @@ fun MedsScreen(modifier: Modifier) {
 
         if (yesterdayOpen.isNotEmpty()) {
             SectionTitle("Yesterday, not logged", Late)
-            yesterdayOpen.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), true) { sheet = group.map { it.key } } }
+            yesterdayOpen.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), true, ::take) { sheet = group.map { it.key } } }
         }
 
         if (items.isNotEmpty()) {
             SectionTitle("Today")
-            items.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), false) { sheet = group.map { it.key } } }
+            items.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), false, ::take) { sheet = group.map { it.key } } }
         }
 
         // As needed: log whenever you take one
@@ -279,7 +285,14 @@ fun MedsScreen(modifier: Modifier) {
         // writing state while drawing.
         if (group.isEmpty()) LaunchedEffect(keys) { sheet = null } else LogSheet(group, now) { sheet = null }
     }
-    askLog?.let { m -> LogAsNeededDialog(m, onDismiss = { askLog = null }) { qty -> BatbloomApp.instance.appScope.launch { Meds.logAsNeeded(ctx, m, qty) }; askLog = null } }
+    askLog?.let { m ->
+        LogAsNeededSheet(m, onClose = { askLog = null }) { qty ->
+            app.appScope.launch {
+                val id = Meds.logAsNeeded(ctx, m, qty)
+                Notice.show("${m.name} logged, ${MedSchedule.qtyLabel(m, qty)}") { app.appScope.launch { Meds.undo(ctx, id) } }
+            }
+        }
+    }
 }
 
 /** "3h 10m ago", "25m ago". */

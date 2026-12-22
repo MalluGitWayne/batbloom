@@ -57,6 +57,21 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
     var confirmDelete by remember { mutableStateOf(false) }
     val fmt = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a")
 
+    fun archive(on: Boolean) {
+        app.appScope.launch { Meds.setArchived(ctx, m, on) }
+        Notice.show("${m.name} " + if (on) "archived" else "is back in your list") { app.appScope.launch { Meds.setArchived(ctx, m, !on) } }
+        onBack()
+    }
+    var remove by remember { mutableStateOf<com.malluwayne.batbloom.data.MedLogEntity?>(null) }
+    remove?.let { l ->
+        AlertDialog(
+            onDismissRequest = { remove = null },
+            title = { Text("Remove this entry?") },
+            text = { Text("${fmt.format(Instant.ofEpochMilli(l.actedAt).atZone(zone))}, ${MedSchedule.qtyLabel(m, l.quantity)}." + if (m.stock >= 0) " It goes back into your supply." else "") },
+            confirmButton = { TextButton({ remove = null; app.appScope.launch { Meds.undo(ctx, l.id) } }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ remove = null }) { Text("Cancel") } },
+        )
+    }
     var allHistory by remember { mutableStateOf(false) }
     SubPage(
         m.name, "Medications", modifier, listOf(MedForm.of(m.form).label, MedSchedule.strengthLabel(m)).filter { it.isNotBlank() }.joinToString(" · "),
@@ -68,7 +83,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                 IconButton({ menu = true }) { Icon(Lucide.More, "More") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text(if (m.archived) "Unarchive" else "Archive") }, {
-                        menu = false; app.appScope.launch { Meds.setArchived(ctx, m, !m.archived) }; onBack()
+                        menu = false; archive(!m.archived)
                     })
                     DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menu = false; confirmDelete = true })
                 }
@@ -78,7 +93,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
     ) {
         if (!m.archived && MedSchedule.finished(m, today)) SectionCard("Course finished") {
             Note("The last dose was on ${DateTimeFormatter.ofPattern("d MMM").format(MedSchedule.courseEnd(m))}. Archive it to keep the history and clear it from your list.")
-            PrimaryButton("Archive") { app.appScope.launch { Meds.setArchived(ctx, m, true) }; onBack() }
+            PrimaryButton("Archive") { archive(true) }
         }
         SectionCard("Schedule") {
             val day = DateTimeFormatter.ofPattern("d MMM yyyy")
@@ -133,9 +148,11 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
         SectionCard("History") {
             if (history.isEmpty()) Text("Nothing logged yet", color = Muted)
             history.take(if (allHistory) 30 else 5).forEach { l ->
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(fmt.format(Instant.ofEpochMilli(l.actedAt).atZone(zone)), modifier = Modifier.weight(1f), fontSize = Type.small)
                     Text(if (l.status == DoseStatus.TAKEN) "Taken · ${MedSchedule.qtyLabel(m, l.quantity)}" else "Skipped", color = Muted, fontSize = Type.small)
+                    // Today's and yesterday's scheduled doses are corrected on the Meds page; these have no other place.
+                    if (l.slot == null) IconButton({ remove = l }) { Icon(Lucide.Close, "Remove this entry", tint = Muted, modifier = Modifier.size(18.dp)) }
                 }
             }
             if (!allHistory && history.size > 5) CardLink({ allHistory = true }) { Text("Show more") }

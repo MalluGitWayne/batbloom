@@ -157,10 +157,12 @@ object Meds {
         changed(context)
     }
 
-    suspend fun logAsNeeded(context: Context, m: MedEntity, qty: Double, at: Long = System.currentTimeMillis()) = logLock.withLock {
+    /** Logs a dose taken when needed. Returns the log entry's id. */
+    suspend fun logAsNeeded(context: Context, m: MedEntity, qty: Double, at: Long = System.currentTimeMillis()): Long = logLock.withLock {
         val logId = dao(context).log(MedLogEntity(0, m.id, null, DoseStatus.TAKEN, qty, at))
         takeOff(context, m.id, logId, qty)
         changed(context)
+        logId
     }
 
     /** The logs of every scheduled dose from [from] to [to], both included. */

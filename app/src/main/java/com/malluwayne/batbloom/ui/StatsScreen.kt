@@ -64,7 +64,7 @@ fun StatsScreen(modifier: Modifier) {
         if (sessions.isEmpty()) {
             // Nothing yet: one calm card instead of a page of zeros.
             SectionCard {
-                Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp))) {
+                Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(Radius.large))) {
                     com.malluwayne.batbloom.plants.NightSky(Modifier.fillMaxSize(), animate = false)
                     com.malluwayne.batbloom.plants.PlantArt(
                         com.malluwayne.batbloom.plants.PlantCatalog.byId(plant), 0.25f, false,
@@ -80,7 +80,7 @@ fun StatsScreen(modifier: Modifier) {
         Row(Modifier.fillMaxWidth()) {
             Figure(Rules.formatMinutes(s.todayMinutes), "today", Modifier.weight(1f))
             Figure(Rules.formatMinutes(s.weekMinutes), "this week", Modifier.weight(1f))
-            Figure("${s.streakDays}d", if (s.bestStreak > s.streakDays) "streak · best ${s.bestStreak}" else "streak", Modifier.weight(1f), Gold)
+            Figure("${s.streakDays}d", if (s.bestStreak > s.streakDays) "streak · best ${s.bestStreak}" else "streak", Modifier.weight(1f), Late)
         }
 
         SectionCard {
@@ -100,12 +100,12 @@ fun StatsScreen(modifier: Modifier) {
                     }
                 },
                 names = days.map { (d, _) -> if (d == today) "today" else nameFmt.format(d) },
-                color = Lavender,
+                color = Accent,
                 format = { Rules.formatMinutes(it.toInt()) },
                 reference = p.avgPerDay.toFloat().takeIf { it > 0f },
                 referenceLabel = "average ${Rules.formatMinutes(p.avgPerDay)} a day",
             )
-            Text("${Rules.formatMinutes(p.totalMinutes)} in $periodName · ${s.completed} blooms in all", color = Muted, fontSize = 12.sp)
+            Text("${Rules.formatMinutes(p.totalMinutes)} in $periodName · ${s.completed} blooms in all", color = Muted, fontSize = Type.caption)
         }
 
         // Insights: a few plain sentences, only when there is something to say.
@@ -121,7 +121,7 @@ fun StatsScreen(modifier: Modifier) {
 
         if (p.tagMinutes.size > 1) SectionCard("By tag · $periodName") {
             val max = p.tagMinutes.maxOf { it.second }.coerceAtLeast(1)
-            p.tagMinutes.forEach { (t, m) -> HBar(t, Rules.formatMinutes(m), m.toFloat() / max, Lavender) }
+            p.tagMinutes.forEach { (t, m) -> HBar(t, Rules.formatMinutes(m), m.toFloat() / max, Accent) }
         }
 
     }
@@ -130,8 +130,8 @@ fun StatsScreen(modifier: Modifier) {
 @Composable
 private fun Figure(value: String, label: String, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Column(modifier) {
-        Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
-        Text(label, fontSize = 12.sp, color = Muted)
+        Text(value, fontSize = Type.title, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+        Text(label, fontSize = Type.caption, color = Muted)
     }
 }
 
@@ -139,8 +139,8 @@ private fun Figure(value: String, label: String, modifier: Modifier, color: Colo
 private fun HBar(label: String, value: String, fraction: Float, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row {
-            Text(label, Modifier.weight(1f), fontSize = 13.sp)
-            Text(value, fontSize = 13.sp, color = Muted)
+            Text(label, Modifier.weight(1f), fontSize = Type.small)
+            Text(value, fontSize = Type.small, color = Muted)
         }
         Meter(fraction, color)
     }

@@ -298,7 +298,7 @@ class Prefs(context: Context) {
         set(v) { sp.edit { putString("stock_warn", v) } }
 
     private val _theme = MutableStateFlow(
-        runCatching { com.malluwayne.batbloom.ui.ThemeMode.valueOf(sp.getString("theme", "Dark")!!) }.getOrDefault(com.malluwayne.batbloom.ui.ThemeMode.Dark),
+        runCatching { com.malluwayne.batbloom.ui.ThemeMode.valueOf(sp.getString("theme", "System")!!) }.getOrDefault(com.malluwayne.batbloom.ui.ThemeMode.System),
     )
     val theme: StateFlow<com.malluwayne.batbloom.ui.ThemeMode> = _theme
     fun setTheme(t: com.malluwayne.batbloom.ui.ThemeMode) {

@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.compositeOver
@@ -83,19 +80,19 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
     val base = MaterialTheme.colorScheme.surfaceContainer
     // Done times glow teal, late ones gold: the state reads before any text does.
     val container = when {
-        allTaken -> Teal.copy(alpha = 0.10f).compositeOver(base)
+        allTaken -> Accent.copy(alpha = 0.10f).compositeOver(base)
         else -> base
     }
     SectionCard(container = container) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(timeFmt.format(at), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = if (late) Gold else MaterialTheme.colorScheme.onSurface)
+            Text(timeFmt.format(at), fontWeight = FontWeight.Bold, fontSize = Type.body, color = if (late) Late else MaterialTheme.colorScheme.onSurface)
             Text(
-                "  " + partOfDay(at.toLocalTime()), color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                "  " + partOfDay(at.toLocalTime()), color = Muted, fontSize = Type.small, modifier = Modifier.weight(1f),
             )
             when {
                 open -> Chip(if (group.size > 1) "Log all" else "Log", true, onLog)
-                allTaken -> Text("All taken", color = Teal, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onLog).padding(6.dp))
-                else -> Text("Edit", color = Muted, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onLog).padding(6.dp))
+                allTaken -> Text("All taken", color = Accent, fontWeight = FontWeight.SemiBold, fontSize = Type.small, modifier = Modifier.clickable(onClick = onLog).padding(6.dp))
+                else -> Text("Edit", color = Muted, fontSize = Type.small, modifier = Modifier.clickable(onClick = onLog).padding(6.dp))
             }
         }
         group.forEach { i ->
@@ -115,8 +112,8 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
                             DoseStatus.SKIPPED -> "Skipped"
                             else -> sub
                         },
-                        color = if (status == DoseStatus.TAKEN) Teal else Muted,
-                        fontSize = 13.sp,
+                        color = if (status == DoseStatus.TAKEN) Accent else Muted,
+                        fontSize = Type.small,
                     )
                 }
                 StatusDot(status, late || past)
@@ -128,11 +125,11 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
 /** Taken: a filled teal tick. Skipped: a grey cross. Still to take: an empty ring, gold when it's late. */
 @Composable
 private fun StatusDot(status: String?, late: Boolean) {
-    val ring = if (late) Gold else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+    val ring = if (late) Late else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
     Box(
         Modifier.size(28.dp).then(
             when (status) {
-                DoseStatus.TAKEN -> Modifier.background(Teal, CircleShape)
+                DoseStatus.TAKEN -> Modifier.background(Accent, CircleShape)
                 DoseStatus.SKIPPED -> Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), CircleShape)
                 else -> Modifier.border(2.dp, ring, CircleShape)
             },
@@ -140,8 +137,8 @@ private fun StatusDot(status: String?, late: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         when (status) {
-            DoseStatus.TAKEN -> Icon(Icons.Filled.Check, "Taken", tint = Color(0xFF0B2A26), modifier = Modifier.size(18.dp))
-            DoseStatus.SKIPPED -> Icon(Icons.Filled.Close, "Skipped", tint = Muted, modifier = Modifier.size(16.dp))
+            DoseStatus.TAKEN -> Icon(Lucide.Check, "Taken", tint = Color(0xFF0B2A26), modifier = Modifier.size(18.dp))
+            DoseStatus.SKIPPED -> Icon(Lucide.Close, "Skipped", tint = Muted, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -203,7 +200,7 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
             )
             // Missed course dose: the user's own rule about doubling up
             if (skipCourse.isNotEmpty()) Text(
-                "Varenicline: the next dose is close, so skip this one. Never take two at once.", color = Gold, fontSize = 13.sp,
+                "Varenicline: the next dose is close, so skip this one. Never take two at once.", color = Late, fontSize = Type.small,
             )
             group.forEach { i ->
                 val (art, title, sub) = describe(i)
@@ -211,12 +208,12 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
                     art()
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(title, fontWeight = FontWeight.SemiBold)
-                        if (sub.isNotBlank()) Text(sub, color = Muted, fontSize = 12.sp)
+                        if (sub.isNotBlank()) Text(sub, color = Muted, fontSize = Type.caption)
                     }
                     Segmented(choice[i.key]) { choice[i.key] = it }
                 }
             }
-            Text("Taken at", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Taken at", color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Now", whenMode == "now") { whenMode = "now" }
                 Chip(timeFmt.format(scheduled), whenMode == "scheduled") { whenMode = "scheduled" }

@@ -14,12 +14,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -194,20 +188,18 @@ object Nav {
     }
 }
 
-private enum class Tab(val label: String, val icon: ImageVector, val accent: com.malluwayne.batbloom.ui.TabAccent) {
-    Focus("Focus", Icons.Filled.PlayArrow, com.malluwayne.batbloom.ui.TabAccent.Focus),
-    Garden("Garden", Icons.Filled.DateRange, com.malluwayne.batbloom.ui.TabAccent.Focus),
-    Quit("Quit", Icons.Filled.Favorite, com.malluwayne.batbloom.ui.TabAccent.Quit),
-    Meds("Meds", com.malluwayne.batbloom.ui.PillIcon, com.malluwayne.batbloom.ui.TabAccent.Meds),
-    Settings("Settings", Icons.Filled.Settings, com.malluwayne.batbloom.ui.TabAccent.Settings),
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Focus("Focus", com.malluwayne.batbloom.ui.Lucide.Timer),
+    Garden("Garden", com.malluwayne.batbloom.ui.Lucide.Sprout),
+    Quit("Quit", com.malluwayne.batbloom.ui.Lucide.SmokeFree),
+    Meds("Meds", com.malluwayne.batbloom.ui.Lucide.Pill),
+    Settings("Settings", com.malluwayne.batbloom.ui.Lucide.Settings),
     // Added last so the numbers above (used by notifications and widgets) stay the same.
-    Exam("Exam", com.malluwayne.batbloom.ui.BookIcon, com.malluwayne.batbloom.ui.TabAccent.Exam),
-    Home("Home", Icons.Filled.Home, com.malluwayne.batbloom.ui.TabAccent.Home),
+    Exam("Exam", com.malluwayne.batbloom.ui.Lucide.Book),
+    Home("Home", com.malluwayne.batbloom.ui.Lucide.House),
 }
 
-/** The order tabs show in the bar. */
-/** Garden isn't in the bar: it opens from Home and Focus. */
-/** Five at most, as on iOS: Settings opens from the gear on Home. */
+/** The order tabs show in the bar. Garden opens from Home and Focus, Settings from the gear on Home. */
 private val TabOrder = listOf(Tab.Home, Tab.Focus, Tab.Exam, Tab.Quit, Tab.Meds)
 
 @Composable
@@ -225,19 +217,20 @@ private fun AppRoot() {
     InstallConfirmLauncher()
     NotificationAsk()
     com.malluwayne.batbloom.ui.AchievementCelebrations()
+    // While a plant grows, the Focus tab shows only the session. Back still leads to Home and the other tabs.
+    val session by FocusEngine.state.collectAsState()
+    val quiet = tab == Tab.Focus.ordinal && session is FocusEngine.State.Running
     Scaffold(
         bottomBar = {
-            // A plain bar a shade off the background, with no tinted pill: the chosen tab shows in its own colour.
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+            // A plain bar a shade off the background; only the chosen tab is in colour.
+            if (!quiet) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
                 TabOrder.filter { it !in hidden }.forEach { t ->
                     val i = t.ordinal
                     NavigationBarItem(
                         selected = tab == i || (t == Tab.Focus && tab == Tab.Garden.ordinal) || (t == Tab.Home && tab == Tab.Settings.ordinal),
                         onClick = { Nav.tab.value = i },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                            // Settings is grey, so when chosen it shows in full white (black in Light) instead.
-                            selectedIconColor = if (t == Tab.Settings) MaterialTheme.colorScheme.onSurface else t.accent.color(),
-                            selectedTextColor = if (t == Tab.Settings) MaterialTheme.colorScheme.onSurface else t.accent.color(),
+                            selectedIconColor = com.malluwayne.batbloom.ui.Accent, selectedTextColor = com.malluwayne.batbloom.ui.Accent,
                             indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                             unselectedIconColor = com.malluwayne.batbloom.ui.Muted, unselectedTextColor = com.malluwayne.batbloom.ui.Muted,
                         ),
@@ -256,16 +249,14 @@ private fun AppRoot() {
         val m = Modifier.padding(pad).consumeWindowInsets(pad).imePadding()
         androidx.compose.animation.Crossfade(tab.coerceIn(0, Tab.entries.size - 1), animationSpec = androidx.compose.animation.core.tween(260), label = "tab") { t ->
             val shown = Tab.entries[t]
-            com.malluwayne.batbloom.ui.TabTheme(shown.accent) {
-                when (shown) {
-                    Tab.Focus -> FocusScreen(m)
-                    Tab.Garden -> GardenTab(m)
-                    Tab.Quit -> QuitScreen(m)
-                    Tab.Meds -> com.malluwayne.batbloom.ui.MedsScreen(m)
-                    Tab.Settings -> SettingsScreen(m)
-                    Tab.Exam -> com.malluwayne.batbloom.ui.ExamScreen(m)
-                    Tab.Home -> com.malluwayne.batbloom.ui.HomeScreen(m)
-                }
+            when (shown) {
+                Tab.Focus -> FocusScreen(m)
+                Tab.Garden -> GardenTab(m)
+                Tab.Quit -> QuitScreen(m)
+                Tab.Meds -> com.malluwayne.batbloom.ui.MedsScreen(m)
+                Tab.Settings -> SettingsScreen(m)
+                Tab.Exam -> com.malluwayne.batbloom.ui.ExamScreen(m)
+                Tab.Home -> com.malluwayne.batbloom.ui.HomeScreen(m)
             }
         }
     }

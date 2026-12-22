@@ -2,9 +2,6 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -82,18 +79,18 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
         }
         if (!m.archived && MedSchedule.finished(m, today)) SectionCard {
             Text("Course finished 🎉", fontWeight = FontWeight.Bold)
-            Text("The last dose was on ${DateTimeFormatter.ofPattern("d MMM").format(MedSchedule.courseEnd(m))}. Archive it to keep the history and clear it from your list.", color = Muted, fontSize = 13.sp)
+            Text("The last dose was on ${DateTimeFormatter.ofPattern("d MMM").format(MedSchedule.courseEnd(m))}. Archive it to keep the history and clear it from your list.", color = Muted, fontSize = Type.small)
             Button({ BatbloomApp.instance.appScope.launch { Meds.setArchived(ctx, m, true) }; onBack() }) { Text("Archive") }
         }
         SectionCard("Schedule") {
             Text(MedSchedule.summary(m))
-            parseQtyLine(m)?.let { Text(it, color = Muted, fontSize = 13.sp) }
-            Text("From " + DateTimeFormatter.ofPattern("d MMM yyyy").format(LocalDate.parse(m.startDate)) + (m.endDate?.let { " until " + DateTimeFormatter.ofPattern("d MMM yyyy").format(LocalDate.parse(it)) } ?: ""), color = Muted, fontSize = 13.sp)
-            m.notes?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 13.sp) }
+            parseQtyLine(m)?.let { Text(it, color = Muted, fontSize = Type.small) }
+            Text("From " + DateTimeFormatter.ofPattern("d MMM yyyy").format(LocalDate.parse(m.startDate)) + (m.endDate?.let { " until " + DateTimeFormatter.ofPattern("d MMM yyyy").format(LocalDate.parse(it)) } ?: ""), color = Muted, fontSize = Type.small)
+            m.notes?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = Type.small) }
         }
         history.firstOrNull { it.status == DoseStatus.TAKEN }?.let { last ->
             SectionCard {
-                Text("Last taken", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Last taken", color = Muted, fontSize = Type.caption, fontWeight = FontWeight.SemiBold)
                 Text(
                     sinceLabel(System.currentTimeMillis() - last.actedAt) + " · " + fmt.format(Instant.ofEpochMilli(last.actedAt).atZone(zone)),
                     fontWeight = FontWeight.SemiBold,
@@ -122,8 +119,8 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(DateTimeFormatter.ofPattern("MMMM yyyy").format(month), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.IconButton({ month = month.minusMonths(1) }, enabled = month > first) { androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
-                    androidx.compose.material3.IconButton({ month = month.plusMonths(1) }, enabled = month < java.time.YearMonth.from(today)) { androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
+                    androidx.compose.material3.IconButton({ month = month.minusMonths(1) }, enabled = month > first) { androidx.compose.material3.Icon(Lucide.Left, "Previous month") }
+                    androidx.compose.material3.IconButton({ month = month.plusMonths(1) }, enabled = month < java.time.YearMonth.from(today)) { androidx.compose.material3.Icon(Lucide.Right, "Next month") }
                 }
                 var dayShown by remember { mutableStateOf<LocalDate?>(null) }
                 MonthDots(month, today, onDay = { dayShown = it }) { d ->
@@ -134,17 +131,17 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                 val days = (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { !it.isAfter(today) }
                     .map { d -> MedSchedule.dosesOn(listOf(m), d).let { l -> l.size to l.count { doseLogs.taken(it) } } }
                 val due = days.sumOf { it.first }
-                if (due > 0) Text("${days.sumOf { it.second } * 100 / due}% of doses taken this month", color = Muted, fontSize = 13.sp)
+                if (due > 0) Text("${days.sumOf { it.second } * 100 / due}% of doses taken this month", color = Muted, fontSize = Type.small)
             }
         }
         SectionCard("History") {
             if (history.isEmpty()) Text("Nothing logged yet", color = Muted)
             history.take(30).forEach { l ->
                 Row {
-                    Text(fmt.format(Instant.ofEpochMilli(l.actedAt).atZone(zone)), modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    Text(fmt.format(Instant.ofEpochMilli(l.actedAt).atZone(zone)), modifier = Modifier.weight(1f), fontSize = Type.small)
                     Text(
                         if (l.status == DoseStatus.TAKEN) "Taken · ${MedSchedule.qtyLabel(m, l.quantity)}" else "Skipped",
-                        color = if (l.status == DoseStatus.TAKEN) Teal else Muted, fontSize = 13.sp,
+                        color = if (l.status == DoseStatus.TAKEN) Accent else Muted, fontSize = Type.small,
                     )
                 }
             }
@@ -211,7 +208,7 @@ private fun DayDosesDialog(m: MedEntity, day: LocalDate, logs: List<com.malluway
                 open.forEach { d ->
                     Text(
                         "${DateTimeFormatter.ofPattern("h:mm a").format(d.at)} · ${MedSchedule.qtyLabel(m, d.qty)} · not logged",
-                        color = if (d.at.isBefore(java.time.LocalDateTime.now())) MaterialTheme.colorScheme.error else Muted, fontSize = 13.sp,
+                        color = if (d.at.isBefore(java.time.LocalDateTime.now())) MaterialTheme.colorScheme.error else Muted, fontSize = Type.small,
                     )
                 }
                 if (logged.isEmpty() && open.isEmpty()) Text("Nothing scheduled this day.", color = Muted)

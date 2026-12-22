@@ -101,7 +101,7 @@ fun GardenScreen(modifier: Modifier) {
             title = { Text("This session was cut off") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Batbloom was closed or the phone restarted before it finished. If that was a mistake, count the minutes you did focus.", color = Muted, fontSize = 13.sp)
+                    Text("Batbloom was closed or the phone restarted before it finished. If that was a mistake, count the minutes you did focus.", color = Muted, fontSize = Type.small)
                     StepRow("Minutes focused", minutes, Rules.MIN_MINUTES, max, 5) { minutes = it }
                 }
             },
@@ -154,7 +154,7 @@ fun GardenScreen(modifier: Modifier) {
         items(shown, key = { it.id }) { s ->
             val ok = s.status == Status.DONE
             Column(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(Panel)
+                Modifier.clip(RoundedCornerShape(Radius.medium)).background(Panel)
                     .combinedClickable(
                         onClick = { if (!ok && s.failReason == "interrupted") mistake = s },
                         onLongClick = { if (!ok) { if (s.failReason == "interrupted") mistake = s else removeOne = s.id } },
@@ -162,13 +162,13 @@ fun GardenScreen(modifier: Modifier) {
                     .padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(12.dp)).plantTile()) {
+                Box(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(Radius.medium)).plantTile()) {
                     PlantArt(PlantCatalog.byId(s.plantId), 1f, !ok, Modifier.fillMaxSize(), animate = false)
                 }
-                Text("${s.plannedMinutes}m · ${s.tag}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                s.subject?.let { Text(it, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Text(fmt.format(java.time.Instant.ofEpochMilli(s.startedAt).atZone(zone)), fontSize = 10.sp, color = Muted)
-                if (!ok && s.failReason == "interrupted") Text("Cut off \u00B7 tap to fix", fontSize = 10.sp, color = Gold)
+                Text("${s.plannedMinutes}m · ${s.tag}", fontSize = Type.caption, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                s.subject?.let { Text(it, fontSize = Type.caption, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(fmt.format(java.time.Instant.ofEpochMilli(s.startedAt).atZone(zone)), fontSize = Type.caption, color = Muted)
+                if (!ok && s.failReason == "interrupted") Text("Cut off \u00B7 tap to fix", fontSize = Type.caption, color = Late)
             }
         }
     }
@@ -185,7 +185,7 @@ fun GardenTab(modifier: Modifier) {
         }
         when (sub) {
             1 -> StatsScreen(Modifier.weight(1f))
-            2 -> TabTheme(TabAccent.Awards) { AchievementsScreen(Modifier.weight(1f)) }
+            2 -> AchievementsScreen(Modifier.weight(1f))
             else -> GardenScreen(Modifier.weight(1f))
         }
     }
@@ -219,23 +219,23 @@ fun AddPastSessionDialog(onClose: () -> Unit) {
         title = { Text("Add a session") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("For focus time you did without starting the timer.", color = Muted, fontSize = 13.sp)
+                Text("For focus time you did without starting the timer.", color = Muted, fontSize = Type.small)
                 StepRow("Minutes", minutes, Rules.MIN_MINUTES, Rules.STOPWATCH_MAX_MINUTES, 5) { minutes = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("What", Modifier.weight(1f), fontSize = 14.sp)
+                    Text("What", Modifier.weight(1f), fontSize = Type.small)
                     androidx.compose.material3.TextButton({ pickWhat = true }) { Text("$what  \u203A") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ended", Modifier.weight(1f), fontSize = 14.sp)
+                    Text("Ended", Modifier.weight(1f), fontSize = Type.small)
                     FilterChip(!yesterday, { yesterday = false }, { Text("Today") })
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp))
                     FilterChip(yesterday, { yesterday = true }, { Text("Yesterday") })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("at", Modifier.weight(1f), fontSize = 14.sp)
+                    Text("at", Modifier.weight(1f), fontSize = Type.small)
                     androidx.compose.material3.TextButton({ pickTime = true }) { Text(tf.format(time)) }
                 }
-                if (future) Text("That time hasn't come yet today.", color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (future) Text("That time hasn't come yet today.", color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = Type.caption)
             }
         },
         confirmButton = {

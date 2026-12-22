@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -143,15 +140,15 @@ fun MedsScreen(modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Medications", style = MaterialTheme.typography.headlineMedium)
-                Text(dayFmt.format(today), color = Muted, fontSize = 13.sp)
+                Text(dayFmt.format(today), color = Muted, fontSize = Type.small)
             }
             androidx.compose.material3.IconButton({ editing = newMed(today) }) {
-                androidx.compose.material3.Icon(Icons.Filled.Add, "Add a medication")
+                androidx.compose.material3.Icon(Lucide.Plus, "Add a medication")
             }
             Box {
                 var menu by remember { mutableStateOf(false) }
                 androidx.compose.material3.IconButton({ menu = true }) {
-                    androidx.compose.material3.Icon(Icons.Filled.MoreVert, "More")
+                    androidx.compose.material3.Icon(Lucide.More, "More")
                 }
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                     androidx.compose.material3.DropdownMenuItem({ Text("History") }, { menu = false; history = true })
@@ -171,7 +168,7 @@ fun MedsScreen(modifier: Modifier) {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (items.isEmpty()) "Nothing due today" else "$done of ${items.size} taken", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(if (items.isEmpty()) "Nothing due today" else "$done of ${items.size} taken", fontWeight = FontWeight.Bold, fontSize = Type.title)
                         val next = items.firstOrNull { it.open && it.at.isAfter(now.toLocalDateTime()) }
                         val due = week.filter { it.date != today }.sumOf { it.due }
                         val took = week.filter { it.date != today }.sumOf { it.taken.coerceAtMost(it.due) }
@@ -183,12 +180,12 @@ fun MedsScreen(modifier: Modifier) {
                                 due > 0 -> "${took * 100 / due}% taken in the last 6 days"
                                 else -> ""
                             },
-                            color = Muted, fontSize = 13.sp,
+                            color = Muted, fontSize = Type.small,
                         )
                     }
                     if (items.isNotEmpty()) androidx.compose.material3.CircularProgressIndicator(
                         { done.toFloat() / items.size },
-                        Modifier.size(44.dp), color = Lavender, strokeWidth = 5.dp,
+                        Modifier.size(44.dp), color = Accent, strokeWidth = 5.dp,
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), gapSize = 0.dp,
                     )
                 }
@@ -203,7 +200,7 @@ fun MedsScreen(modifier: Modifier) {
                     Text("Track your medications", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp))
                     Text(
                         "Add the medicines, vitamins and supplements you take. Batbloom reminds you on time and keeps a log.",
-                        color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+                        color = Muted, fontSize = Type.small, modifier = Modifier.padding(top = 4.dp),
                     )
                     Button({ editing = newMed(today) }, Modifier.padding(top = 12.dp)) { Text("Add a medication") }
                 }
@@ -211,7 +208,7 @@ fun MedsScreen(modifier: Modifier) {
         }
 
         if (yesterdayOpen.isNotEmpty()) {
-            Text("Yesterday · not logged", style = MaterialTheme.typography.titleMedium, color = Gold)
+            Text("Yesterday · not logged", style = MaterialTheme.typography.titleMedium, color = Late)
             yesterdayOpen.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), true) { sheet = group.map { it.key } } }
         }
 
@@ -232,7 +229,7 @@ fun MedsScreen(modifier: Modifier) {
                             Text(
                                 if (todays.isEmpty()) (MedSchedule.strengthLabel(m).ifBlank { "Not taken today" })
                                 else "${todays.size}× today · last ${timeFmt.format(Instant.ofEpochMilli(todays.maxOf { it.actedAt }).atZone(zone))} (${sinceLabel(nowMs - todays.maxOf { it.actedAt })})",
-                                color = Muted, fontSize = 13.sp,
+                                color = Muted, fontSize = Type.small,
                             )
                         }
                         Button({ askLog = m }) { Text("Log") }
@@ -277,7 +274,7 @@ fun MedsScreen(modifier: Modifier) {
         }
         Text(
             "Batbloom doesn't check for interactions between medicines: ask your doctor or pharmacist.",
-            color = Muted, fontSize = 11.sp, lineHeight = 14.sp,
+            color = Muted, fontSize = Type.caption, lineHeight = 14.sp,
         )
         Spacer(Modifier.height(8.dp))
     }

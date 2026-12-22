@@ -95,7 +95,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             Text(
                 if (schedule.on) "Off stops its reminders and hides its doses. Your plan and dose log are kept."
                 else "For varenicline your doctor prescribed. It starts as the usual 12-week plan; change the dates and doses to match your prescription.",
-                color = Muted, fontSize = 13.sp,
+                color = Muted, fontSize = Type.small,
             )
         }
 
@@ -108,7 +108,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                 },
                 fontWeight = FontWeight.SemiBold,
             )
-            if (day in 1..schedule.courseDays) Meter(day.toFloat() / schedule.courseDays, Teal)
+            if (day in 1..schedule.courseDays) Meter(day.toFloat() / schedule.courseDays, Accent)
             // Outside the course this is (0, 0): "no doses", not day 1's or the last day's doses.
             val (am, pm) = schedule.dosesOnDay(day)
             Text(
@@ -116,7 +116,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                     if (am > 0) "${Doses.formatMg(am)} at ${tf.format(schedule.amTime)}" else null,
                     if (pm > 0) "${Doses.formatMg(pm)} at ${tf.format(schedule.pmTime)}" else null,
                 ).joinToString(" · ").ifBlank { "no doses" },
-                color = Muted, fontSize = 13.sp,
+                color = Muted, fontSize = Type.small,
             )
             val taken = doses.count { it.status == DoseStatus.TAKEN }
             // Doses whose time has come, plus any logged early (so a dose taken early never shows more taken than due).
@@ -124,7 +124,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             val logged = doses.map { it.key }.toSet()
             val due = schedule.slotsFrom(schedule.start).takeWhile { !it.date.isAfter(today) }
                 .count { !schedule.timeOf(it, zone).isAfter(now) || it.key in logged }
-            if (due > 0) Text("$taken of $due doses so far taken", color = Muted, fontSize = 13.sp)
+            if (due > 0) Text("$taken of $due doses so far taken", color = Muted, fontSize = Type.small)
         }
 
         if (schedule.on) SectionCard("Tablets") {
@@ -163,13 +163,13 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                 StepRow("Phase 2 ends on day", schedule.phase2End, schedule.phase1End, schedule.courseDays, 1) { prefs.setSchedule(schedule.copy(phase2End = it)) }
                 val ranges = listOf("Days 1–${schedule.phase1End}", "Days ${schedule.phase1End + 1}–${schedule.phase2End}", "Days ${schedule.phase2End + 1}–${schedule.courseDays}")
                 schedule.mg.forEachIndexed { i, (am, pm) ->
-                    Text(ranges[i], fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(ranges[i], fontWeight = FontWeight.SemiBold, fontSize = Type.small)
                     MgChoice("Morning", am) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = v to pm })) }
                     MgChoice("Evening", pm) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = am to v })) }
                 }
                 TextButton({ prefs.setSchedule(DoseSchedule(schedule.start, amTime = schedule.amTime, pmTime = schedule.pmTime)) }) { Text("Reset to the usual 12-week plan") }
             }
-            Text("Always follow your doctor's prescription.", color = Muted, fontSize = 12.sp)
+            Text("Always follow your doctor's prescription.", color = Muted, fontSize = Type.caption)
         }
 
         if (doses.isNotEmpty()) SectionCard("Dose log") {
@@ -192,7 +192,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumberBox("Tablets left", count) { count = it }
-                    Text("Strength per tablet", color = Muted, fontSize = 13.sp)
+                    Text("Strength per tablet", color = Muted, fontSize = Type.small)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0.5, 1.0).forEach { v -> FilterChip(mg == v, { mg = v }, { Text(Doses.formatMg(v)) }) }
                     }
@@ -242,7 +242,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
 @Composable
 private fun MgChoice(label: String, mg: Double, onChange: (Double) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, Modifier.weight(1f), fontSize = 13.sp, color = Muted)
-        listOf(0.0, 0.5, 1.0).forEach { v -> FilterChip(mg == v, { onChange(v) }, { Text(if (v == 0.0) "None" else Doses.formatMg(v), fontSize = 12.sp) }) }
+        Text(label, Modifier.weight(1f), fontSize = Type.small, color = Muted)
+        listOf(0.0, 0.5, 1.0).forEach { v -> FilterChip(mg == v, { onChange(v) }, { Text(if (v == 0.0) "None" else Doses.formatMg(v), fontSize = Type.caption) }) }
     }
 }

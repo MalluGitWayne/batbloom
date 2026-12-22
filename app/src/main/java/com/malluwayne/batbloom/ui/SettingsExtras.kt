@@ -2,8 +2,6 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Done
 import androidx.core.net.toUri
 
 import android.annotation.SuppressLint
@@ -137,7 +135,7 @@ fun BackupSection() {
     }
 
     SectionCard(
-        "Backup", icon = Icons.Filled.Done, iconColor = TabAccent.Quit.color(),
+        "Backup", icon = Lucide.Save,
         subtitle = when {
             autoError != null && autoOn -> "Last backup failed"
             autoOn && last > 0 -> "Weekly · last " + java.time.format.DateTimeFormatter.ofPattern("d MMM")
@@ -163,7 +161,7 @@ fun BackupSection() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (last > 0) "Last: " + fmt.format(java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault())) else "No backup yet",
-                    Modifier.weight(1f), color = Muted, fontSize = 13.sp,
+                    Modifier.weight(1f), color = Muted, fontSize = Type.small,
                 )
                 TextButton({
                     scope.launch {
@@ -172,7 +170,7 @@ fun BackupSection() {
                     }
                 }) { Text("Back up now") }
             }
-            autoError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            autoError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = Type.small) }
         }
         SubSection("Manual") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,9 +194,9 @@ fun BackupSection() {
                     }
                 }) { Text("Share") }
             }
-            Text("To keep a copy in Google Drive, tap Share and pick Drive.", color = Muted, fontSize = 12.sp)
+            Text("To keep a copy in Google Drive, tap Share and pick Drive.", color = Muted, fontSize = Type.caption)
         }
-        message?.let { Text(it, fontSize = 13.sp, color = Teal) }
+        message?.let { Text(it, fontSize = Type.small, color = Accent) }
     }
 
     pendingRestore?.let { b ->
@@ -267,7 +265,7 @@ fun BackgroundSection(refreshKey: Long) {
             listOf("vivo", "iqoo").any { it in maker } -> "On vivo: allow Autostart and High background power consumption for Batbloom."
             else -> null
         }
-        tip?.let { Text(it, fontSize = 13.sp) }
+        tip?.let { Text(it, fontSize = Type.small) }
         CardLink({
             openSystemScreen(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
         }) { Text("Open app info") }

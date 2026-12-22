@@ -67,7 +67,7 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
     var open by rememberSaveable { mutableStateOf(false) }
     var confirmQuit by rememberSaveable { mutableStateOf(false) }
     val pal = LocalPalette.current
-    val HeroTeal = TabAccent.Quit.color()
+    val HeroTeal = Accent
     val HeroText = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val HeroMuted = pal.muted
     // A plain card like every other; the green lives in the text and the ring.
@@ -82,7 +82,7 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
     val chevron by animateFloatAsState(if (open) 180f else 0f, label = "chev")
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.large))
             .background(Brush.linearGradient(bg))
             .clickable { open = !open }
             .animateContentSize()
@@ -91,13 +91,13 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
     ) {
         // Live clock
         Column {
-            Text(if (started) "Smoke-free for" else "Quit day in", color = HeroTeal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (started) "Smoke-free for" else "Quit day in", color = HeroTeal, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
             Text(
                 longDuration(if (started) sinceQuit else sinceQuit.negated()),
-                color = HeroText, fontSize = 36.sp, fontWeight = FontWeight.Bold,
+                color = HeroText, fontSize = Type.large, fontWeight = FontWeight.Bold,
             )
             if (!started) {
-                Text(start.format(DateTimeFormatter.ofPattern("EEEE d MMMM, h:mm a")), color = HeroMuted, fontSize = 13.sp)
+                Text(start.format(DateTimeFormatter.ofPattern("EEEE d MMMM, h:mm a")), color = HeroMuted, fontSize = Type.small)
                 androidx.compose.material3.OutlinedButton({ confirmQuit = true }, Modifier.padding(top = 10.dp)) {
                     Text("Quit now instead", color = HeroTeal)
                 }
@@ -116,23 +116,23 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${reached.size}", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = HeroText)
-                    Text("of ${Milestones.all.size}", fontSize = 10.sp, color = HeroMuted)
+                    Text("${reached.size}", fontSize = Type.large, fontWeight = FontWeight.Bold, color = HeroText)
+                    Text("of ${Milestones.all.size}", fontSize = Type.caption, color = HeroMuted)
                 }
             }
             Column(Modifier.padding(start = 16.dp).weight(1f)) {
                 if (next == null) {
-                    Text("Every milestone reached", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = HeroTeal)
+                    Text("Every milestone reached", fontSize = Type.title, fontWeight = FontWeight.Bold, color = HeroTeal)
                 } else {
-                    Text("Next", color = HeroMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(next.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = HeroText)
+                    Text("Next", color = HeroMuted, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
+                    Text(next.title, fontSize = Type.title, fontWeight = FontWeight.Bold, color = HeroText)
                     Text(
                         (if (started) "in ${Milestones.formatLeft(next.after - sinceQuit)} · " else "") +
                             start.plus(next.after).format(whenFmt),
-                        color = HeroTeal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = HeroTeal, fontSize = Type.small, fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(next.text, fontSize = 13.sp, color = HeroText.copy(alpha = 0.8f))
+                    Text(next.text, fontSize = Type.small, color = HeroText.copy(alpha = 0.8f))
                 }
             }
         }
@@ -164,7 +164,7 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
             Row(Modifier.fillMaxWidth()) {
                 Milestones.all.forEach { m ->
                     Text(
-                        m.short, Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 10.sp,
+                        m.short, Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = Type.caption,
                         color = if (m in reached) HeroTeal else if (m == next) HeroText else HeroMuted,
                         fontWeight = if (m == next) FontWeight.Bold else FontWeight.Normal,
                     )
@@ -176,19 +176,19 @@ fun MilestoneHero(start: java.time.ZonedDateTime, sinceQuit: Duration, onQuitNow
             Milestones.all.forEach { m ->
                 val done = m in reached
                 Row(verticalAlignment = Alignment.Top) {
-                    Text(if (done) "✓" else "○", color = if (done) HeroTeal else HeroMuted, fontSize = 15.sp, modifier = Modifier.width(24.dp))
+                    Text(if (done) "✓" else "○", color = if (done) HeroTeal else HeroMuted, fontSize = Type.body, modifier = Modifier.width(24.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(m.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = if (done) HeroTeal else HeroText)
-                            Text(start.plus(m.after).format(DateTimeFormatter.ofPattern("d MMM")), color = HeroMuted, fontSize = 12.sp)
+                            Text(start.plus(m.after).format(DateTimeFormatter.ofPattern("d MMM")), color = HeroMuted, fontSize = Type.caption)
                         }
-                        Text(m.text, fontSize = 13.sp, color = HeroMuted)
+                        Text(m.text, fontSize = Type.small, color = HeroMuted)
                     }
                 }
             }
         }
         Text(
-            "⌄", color = HeroMuted, fontSize = 18.sp, textAlign = TextAlign.Center,
+            "⌄", color = HeroMuted, fontSize = Type.title, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().rotate(chevron),
         )
     }

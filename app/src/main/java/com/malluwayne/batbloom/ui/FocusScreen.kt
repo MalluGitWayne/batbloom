@@ -2,10 +2,9 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.animation.togetherWith
-
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,23 +17,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -44,46 +43,46 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Nav
 import com.malluwayne.batbloom.Starter
 import com.malluwayne.batbloom.data.Tags
 import com.malluwayne.batbloom.focus.Device
 import com.malluwayne.batbloom.focus.FocusEngine
 import com.malluwayne.batbloom.focus.FocusEngine.State
 import com.malluwayne.batbloom.focus.Rules
-import com.malluwayne.batbloom.focus.stageFor
 import com.malluwayne.batbloom.plants.NightSky
 import com.malluwayne.batbloom.plants.PlantArt
 import com.malluwayne.batbloom.plants.PlantCatalog
-import com.malluwayne.batbloom.stats.Stats
-import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
 @Composable
 fun FocusScreen(modifier: Modifier) {
     val state by FocusEngine.state.collectAsState()
-    // Smooth hand-over between setup, running, break and result (keyed by screen, not by every tick).
+    // A short fade between setup, running, break and result (keyed by screen, not by every tick).
     androidx.compose.animation.AnimatedContent(
         targetState = state,
         contentKey = { it::class },
         transitionSpec = {
-            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) +
-                androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(380), initialScale = 0.96f))
-                .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)))
+            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(250))
+                .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)))
         },
         modifier = modifier.fillMaxSize(),
         label = "focus",
@@ -97,26 +96,25 @@ fun FocusScreen(modifier: Modifier) {
     }
 }
 
+/** The plant in its night: the one picture on the screen. Its height follows the window, so the controls stay in reach. */
 @Composable
-private fun SkyWithPlant(plantId: String, growth: Float, withered: Boolean, height: Int, burst: Boolean = false) {
+private fun SkyWithPlant(plantId: String, growth: Float, withered: Boolean, burst: Boolean = false) {
     val spec = PlantCatalog.byId(plantId)
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     Box(
-        Modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(20.dp)),
+        Modifier.fillMaxWidth().height((window * 0.3f).coerceIn(160.dp, 320.dp)).clip(RoundedCornerShape(Radius.large)),
         contentAlignment = Alignment.BottomCenter,
     ) {
         NightSky(Modifier.fillMaxSize())
         PlantArt(spec, growth, withered, Modifier.fillMaxSize())
-        if (!withered) StagePulse(stageFor(growth), Modifier.fillMaxSize(), spec.glow)
         if (burst) BloomBurst(Modifier.fillMaxSize(), spec.glow)
     }
 }
 
 @Composable
 private fun SetupView() {
-    val app = BatbloomApp.instance
-    val prefs = app.prefs
+    val prefs = BatbloomApp.instance.prefs
     val ctx = LocalContext.current
-    val sessions by app.repo.sessions.collectAsState(emptyList())
     val minutes by prefs.minutes.collectAsState()
     val tag by prefs.tag.collectAsState()
     val subject by prefs.subject.collectAsState()
@@ -124,117 +122,81 @@ private fun SetupView() {
     val pomodoro by prefs.pomodoro.collectAsState()
     val stopwatch by prefs.stopwatch.collectAsState()
     val plan by prefs.plan.collectAsState()
-    val goal by prefs.dailyGoal.collectAsState()
-    val exam by prefs.examDate.collectAsState()
-    val quit by prefs.quitDate.collectAsState()
-    val now = rememberNow(60_000)
+    var menu by remember { mutableStateOf(false) }
     var pickWhat by remember { mutableStateOf(false) }
     var addPast by remember { mutableStateOf(false) }
     var pickPlant by remember { mutableStateOf(false) }
     var editPlan by remember { mutableStateOf(false) }
     var explainUsage by remember { mutableStateOf(false) }
-    val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
-    val summary = remember(sessions, today) { Stats.compute(sessions, today, zone) }
 
-    val hasUsage = remember(now) { Device.hasUsageAccess(ctx) }
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Header
+    Page {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Focus", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-            TextButton({ com.malluwayne.batbloom.Nav.tab.value = 1; com.malluwayne.batbloom.Nav.garden.value = 0 }) { Text("Garden \u203A") }
-        }
-        UpdateBanner { com.malluwayne.batbloom.Nav.tab.value = 4 }
-        Spacer(Modifier.height(8.dp))
-
-        // The plant; tap it to choose another
-        Box(Modifier.clip(RoundedCornerShape(28.dp)).clickable { pickPlant = true }) {
-            SkyWithPlant(plant, 1f, false, 280)
-            Text(
-                "${PlantCatalog.byId(plant).name}  \u203A", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
-            )
-        }
-
-        // One quiet status line
-        val examOn by prefs.examTab.collectAsState()
-        val quitOn by prefs.quitTab.collectAsState()
-        val status = listOfNotNull(
-            if (goal > 0 && examOn) "FMGE ${Rules.formatMinutes(summary.fmgeTodayMinutes)} of ${Rules.formatMinutes(goal)}" else null,
-            if (examOn) exam?.let { Stats.examLine(it, today) } else null,
-            if (quitOn) quit?.let { q ->
-                val since = java.time.Duration.between(prefs.quitStart(zone) ?: q.atStartOfDay(zone), java.time.Instant.ofEpochMilli(now).atZone(zone))
-                com.malluwayne.batbloom.quit.Milestones.nextLine(since) ?: Stats.quitLine(q, today)
-            } else null,
-        ).joinToString("  \u00B7  ")
-        if (status.isNotEmpty()) Text(status, color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
-
-        Spacer(Modifier.height(24.dp))
-
-        // Mode, then the length
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-            ModeTab("Timer", !pomodoro && !stopwatch) { prefs.setPomodoro(false); prefs.setStopwatch(false) }
-            ModeTab("Pomodoro", pomodoro) { prefs.setPomodoro(true) }
-            ModeTab("Stopwatch", stopwatch) { prefs.setStopwatch(true) }
-        }
-        Spacer(Modifier.height(8.dp))
-        when {
-            stopwatch -> {
-                Text("Count up", fontSize = 44.sp, fontWeight = FontWeight.Bold)
-                Text("at least ${Rules.MIN_MINUTES} min", color = Muted, fontSize = 13.sp)
-            }
-            pomodoro -> {
-                Text("${plan.rounds} \u00D7 ${plan.focusMinutes} min", fontSize = 44.sp, fontWeight = FontWeight.Bold)
-                TextButton({ editPlan = true }) {
-                    Text("${plan.shortBreak} min breaks \u00B7 ${plan.longBreak} min long break  \u203A", color = Muted, fontSize = 13.sp)
+            Text("Focus", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f).semantics { heading() })
+            Box {
+                IconButton({ menu = true }) { Icon(Lucide.More, "More") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Garden") }, { menu = false; Nav.garden.value = 0; Nav.tab.value = 1 })
+                    DropdownMenuItem({ Text("Add a session") }, { menu = false; addPast = true })
                 }
             }
-            else -> {
-                Text("$minutes min", fontSize = 44.sp, fontWeight = FontWeight.Bold)
-                val slider = androidx.compose.material3.rememberSliderState(
-                    minutes.toFloat(), (Rules.MAX_MINUTES - Rules.MIN_MINUTES) / 5 - 1,
-                    Rules.MIN_MINUTES.toFloat()..Rules.MAX_MINUTES.toFloat(),
-                )
-                // Keep the slider in step when the length changes elsewhere (a widget, a preset).
-                androidx.compose.runtime.LaunchedEffect(minutes) { if (slider.value.roundToInt() != minutes) slider.value = minutes.toFloat() }
-                Slider(
-                    slider,
-                    onValueChange = { slider.value = it; prefs.setMinutes((it / 5).roundToInt() * 5) },
-                    colors = androidx.compose.material3.SliderDefaults.colors(
-                        activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
-                    ),
-                )
+        }
+        UpdateBanner { Nav.tab.value = 4 }
+        Spacer(Modifier.height(Space.s))
+
+        // The plant; tap it to choose another
+        Box(Modifier.clip(RoundedCornerShape(Radius.large)).clickable(onClickLabel = "Choose a plant") { pickPlant = true }) {
+            SkyWithPlant(plant, 1f, false)
+            Row(Modifier.align(Alignment.BottomStart).padding(horizontal = Space.m, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(PlantCatalog.byId(plant).name, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                Icon(Lucide.Right, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
             }
         }
+        Spacer(Modifier.height(Space.l))
 
-        // What you are focusing on: one tap to change
-        TextButton({ pickWhat = true }) {
-            Text(listOfNotNull(tag, if (tag == Tags.FMGE) subject else null).joinToString(" \u00B7 ") + "  \u203A", fontSize = 15.sp)
+        Segments(listOf("Timer", "Pomodoro", "Stopwatch"), if (stopwatch) 2 else if (pomodoro) 1 else 0) {
+            when (it) {
+                0 -> { prefs.setPomodoro(false); prefs.setStopwatch(false) }
+                1 -> prefs.setPomodoro(true)
+                else -> prefs.setStopwatch(true)
+            }
         }
+        Spacer(Modifier.height(Space.m))
+        Text(
+            if (stopwatch) "Count up" else if (pomodoro) "${plan.rounds} \u00D7 ${plan.focusMinutes} min" else "$minutes min",
+            style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        )
+        // The three modes keep the same height, so nothing below jumps when you switch.
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            when {
+                stopwatch -> Text("Needs at least ${Rules.MIN_MINUTES} minutes", color = Muted)
+                pomodoro -> Text("${Rules.formatMinutes(plan.totalMinutes())} with breaks", color = Muted)
+                else -> LengthSlider(minutes) { prefs.setMinutes(it) }
+            }
+        }
+        Spacer(Modifier.height(Space.s))
 
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = { Starter.fromPrefs(ctx) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text(if (stopwatch) "Start stopwatch" else if (pomodoro) "Start Pomodoro" else "Start", fontSize = 18.sp)
+        Group {
+            if (tag == Tags.FMGE) ValueRow("Subject", subject.ifBlank { "FMGE" }) { pickWhat = true }
+            else ValueRow("Focusing on", tag) { pickWhat = true }
+            if (pomodoro && !stopwatch) {
+                RowLine()
+                ValueRow("Rounds and breaks", "${plan.shortBreak} and ${plan.longBreak} min") { editPlan = true }
+            }
         }
-        TextButton({ addPast = true }) { Text("Forgot the timer? Add a session", color = Muted, fontSize = 12.sp) }
+        Spacer(Modifier.height(Space.l))
+        PrimaryButton(if (stopwatch) "Start stopwatch" else if (pomodoro) "Start Pomodoro" else "Start") { Starter.fromPrefs(ctx) }
+
         // With battery saving on for Batbloom, many phones close it mid-session. The session is recovered either way,
-        // but it's better not to be closed at all.
+        // but it's better not to be closed at all. One hint at a time: this matters more than leave detection.
         val resumed = rememberResumeCount()
         val runsFreely = remember(resumed) {
             ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
         }
-        // One setup hint at a time: being closed mid-session matters more than leave detection.
+        val hasUsage = remember(resumed) { Device.hasUsageAccess(ctx) }
+        Spacer(Modifier.height(Space.s))
         when {
-            !runsFreely -> TextButton({ askToRunFreely(ctx) }) {
-                Text("Your phone may close Batbloom mid-session \u00B7 Fix", color = Gold, fontSize = 12.sp)
-            }
-            !hasUsage -> TextButton({ explainUsage = true }) {
-                Text("Leave detection is off \u00B7 Turn on", color = Muted, fontSize = 12.sp)
-            }
+            !runsFreely -> SetupHint("Your phone may close Batbloom during a session.", "Fix") { askToRunFreely(ctx) }
+            !hasUsage -> SetupHint("Leave detection is off.", "Turn on") { explainUsage = true }
         }
     }
 
@@ -251,10 +213,7 @@ private fun SetupView() {
                 Stepper("Short break", plan.shortBreak, 1, 15, 1, "min") { prefs.setPlan(plan.copy(shortBreak = it)) }
                 Stepper("Long break", plan.longBreak, 5, 40, 5, "min") { prefs.setPlan(plan.copy(longBreak = it)) }
                 Stepper("Rounds", plan.rounds, 1, 8, 1, "") { prefs.setPlan(plan.copy(rounds = it)) }
-                Text(
-                    "Total ${Rules.formatMinutes(plan.totalMinutes())}",
-                    color = Muted, fontSize = 12.sp,
-                )
+                Text("Total ${Rules.formatMinutes(plan.totalMinutes())}", color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         },
     )
@@ -274,17 +233,40 @@ private fun SetupView() {
     )
 }
 
+/** A thin line with a round thumb, in steps of five minutes. */
 @Composable
-private fun ModeTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (selected) MaterialTheme.colorScheme.onSurface else Muted,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        fontSize = 14.sp,
-        modifier = Modifier.clip(RoundedCornerShape(50))
-            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+private fun LengthSlider(minutes: Int, onChange: (Int) -> Unit) {
+    val slider = androidx.compose.material3.rememberSliderState(
+        minutes.toFloat(), (Rules.MAX_MINUTES - Rules.MIN_MINUTES) / 5 - 1,
+        Rules.MIN_MINUTES.toFloat()..Rules.MAX_MINUTES.toFloat(),
     )
+    // Keep the slider in step when the length changes elsewhere (a widget, a preset).
+    androidx.compose.runtime.LaunchedEffect(minutes) { if (slider.value.roundToInt() != minutes) slider.value = minutes.toFloat() }
+    Slider(
+        slider,
+        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Length in minutes" },
+        onValueChange = { slider.value = it; onChange((it / 5).roundToInt() * 5) },
+        thumb = { Box(Modifier.size(28.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape)) },
+        track = {
+            androidx.compose.material3.SliderDefaults.Track(
+                it, Modifier.height(4.dp), drawStopIndicator = null, drawTick = { _, _ -> }, thumbTrackGapSize = 0.dp,
+            )
+        },
+    )
+}
+
+/** One quiet line under the button: what isn't set up yet, and the tap that fixes it. */
+@Composable
+private fun SetupHint(text: String, action: String, onClick: () -> Unit) {
+    TextButton(onClick) {
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                append("$text ")
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = Accent, fontWeight = FontWeight.SemiBold)); append(action); pop()
+            },
+            color = Muted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center,
+        )
+    }
 }
 
 /** Tag, FMGE subject and custom tags, in one dialog. */
@@ -303,8 +285,8 @@ internal fun FocusOnDialog(onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (Tags.all.filter { it != Tags.CRAVING } + custom).forEach { t -> FilterChip(tag == t, { prefs.setTag(t) }, { Text(t) }) }
-                    FilterChip(false, { adding = true }, { Text("+ Tag") })
+                    (Tags.all.filter { it != Tags.CRAVING } + custom).forEach { t -> ChoiceChip(t, tag == t) { prefs.setTag(t) } }
+                    ChoiceChip("New tag", false) { adding = true }
                 }
                 if (adding) Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("New tag") })
@@ -314,14 +296,8 @@ internal fun FocusOnDialog(onClose: () -> Unit) {
                     }) { Text("Add") }
                 }
                 if (tag == Tags.FMGE) {
-                    Text("Subject", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                    Tags.fmgeSubjects.forEach { s ->
-                        Text(
-                            s, Modifier.fillMaxWidth().clickable { prefs.setSubject(s) }.padding(vertical = 9.dp),
-                            color = if (s == subject) Lavender else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (s == subject) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    }
+                    Text("Subject", color = Muted, fontSize = Type.small, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                    Column(Modifier.selectableGroup()) { Tags.fmgeSubjects.forEach { s -> ChoiceRow(s, s == subject, inset = 0.dp) { prefs.setSubject(s) } } }
                 }
             }
         },
@@ -347,8 +323,8 @@ private fun PlantDialog(onClose: () -> Unit) {
                         modifier = Modifier.width(76.dp).then(if (have) Modifier.clickable { app.prefs.setSelectedPlant(p.id); onClose() } else Modifier),
                     ) {
                         Box(
-                            Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)).plantTile()
-                                .border(2.dp, if (p.id == plant) Lavender else Color.Transparent, RoundedCornerShape(16.dp))
+                            Modifier.size(72.dp).clip(RoundedCornerShape(Radius.medium)).plantTile()
+                                .border(2.dp, if (p.id == plant) Accent else Color.Transparent, RoundedCornerShape(Radius.medium))
                                 .graphicsLayer(alpha = if (have) 1f else 0.35f),
                         ) { PlantArt(p, 1f, false, Modifier.fillMaxSize(), animate = false) }
                         Text(
@@ -357,7 +333,7 @@ private fun PlantDialog(onClose: () -> Unit) {
                                 p.badge != null -> "Finish course"
                                 else -> "${blooms}/${p.cost} blooms"
                             },
-                            fontSize = 11.sp, maxLines = 1, color = Muted,
+                            fontSize = Type.caption, maxLines = 2, textAlign = TextAlign.Center, color = Muted,
                         )
                     }
                 }
@@ -370,9 +346,9 @@ private fun PlantDialog(onClose: () -> Unit) {
 private fun Stepper(label: String, value: Int, min: Int, max: Int, step: Int, unit: String, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        TextButton({ onChange((value - step).coerceAtLeast(min)) }) { Text("−", fontSize = 20.sp) }
-        Text("$value $unit".trim(), Modifier.width(64.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
-        TextButton({ onChange((value + step).coerceAtMost(max)) }) { Text("+", fontSize = 20.sp) }
+        IconButton({ onChange((value - step).coerceAtLeast(min)) }, enabled = value > min) { Icon(Lucide.Minus, "Less, $label") }
+        Text("$value $unit".trim(), Modifier.widthIn(min = 56.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+        IconButton({ onChange((value + step).coerceAtMost(max)) }, enabled = value < max) { Icon(Lucide.Plus, "More, $label") }
     }
 }
 
@@ -385,40 +361,35 @@ private fun RunningView(s: State.Running) {
     var confirm by remember { mutableStateOf(false) }
     var clockMode by remember { mutableStateOf(false) }
     if (clockMode) ClockMode(s, onExit = { clockMode = false })
-    // Centred on the screen: the plant, a large thin timer, then the two quiet buttons.
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-    ) {
+    Page(centred = true) {
         RunningPlant(s)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            clock(if (sw) now - s.startAt else s.endAt - now),
-            fontSize = 72.sp, fontWeight = FontWeight.Light, letterSpacing = (-2).sp,
-            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-        )
-        val head = listOfNotNull(s.tag, s.subject).joinToString(" · ") + (s.round?.let { "  ·  round $it of ${s.request.plan?.rounds}" } ?: "")
-        Text(head, color = Muted)
+        Spacer(Modifier.height(Space.l))
+        Text(clock(if (sw) now - s.startAt else s.endAt - now), style = MaterialTheme.typography.displayLarge)
+        Text(listOfNotNull(s.tag, s.subject).joinToString(" \u00B7 "), color = Muted, textAlign = TextAlign.Center)
+        s.round?.let { Text("Round $it of ${s.request.plan?.rounds}", color = Muted) }
 
         s.warningSeconds?.let {
-            SectionCard(container = MaterialTheme.colorScheme.errorContainer) {
-                Text("Your plant is wilting! Leave ${s.warningApp ?: "that app"} within ${it}s.", fontWeight = FontWeight.Bold)
-            }
+            Spacer(Modifier.height(Space.m))
+            Text(
+                "Your plant is wilting. Leave ${s.warningApp ?: "that app"} within $it seconds.",
+                color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(Radius.medium)).padding(Space.m),
+            )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Space.xl))
         if (sw) {
             val enough = Rules.stopwatchCounts(now - s.startAt)
-            Button({ FocusEngine.stop(ctx) }, Modifier.fillMaxWidth().height(52.dp)) { Text(if (enough) "Stop and plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") }
+            PrimaryButton(if (enough) "Stop and plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") { FocusEngine.stop(ctx) }
+            Spacer(Modifier.height(Space.s))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ clockMode = true }) { Text("Clock mode") }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+            TextButton({ clockMode = true }) { Text("Clock mode") }
             TextButton({ confirm = true }) { Text("Give up", color = MaterialTheme.colorScheme.error) }
         }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        confirmButton = { TextButton({ confirm = false; FocusEngine.giveUp(ctx) }) { Text("Give up") } },
+        confirmButton = { TextButton({ confirm = false; FocusEngine.giveUp(ctx) }) { Text("Give up", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ confirm = false }) { Text("Keep going") } },
         title = { Text("Give up?") },
         text = { Text("Your ${PlantCatalog.byId(s.plantId).name} will wilt.") },
@@ -429,22 +400,18 @@ private fun RunningView(s: State.Running) {
 private fun BreakView(s: State.Break) {
     val ctx = LocalContext.current
     val now = rememberNow() + FocusEngine.clockOffset
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-    ) {
-        SkyWithPlant(s.request.plantId, 1f, false, 300)
-        Text(
-            clock(s.endAt - now), fontSize = 72.sp, fontWeight = FontWeight.Light, letterSpacing = (-2).sp,
-            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-        )
-        Text(if (s.long) "Long break" else "Short break", fontWeight = FontWeight.SemiBold)
+    Page(centred = true) {
+        SkyWithPlant(s.request.plantId, 1f, false)
+        Spacer(Modifier.height(Space.l))
+        Text(clock(s.endAt - now), style = MaterialTheme.typography.displayLarge)
+        Text(if (s.long) "Long break" else "Short break", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(Space.s))
         Text(
             "${s.blooms} bloomed so far. Round ${s.nextRound} of ${s.request.plan?.rounds} starts by itself. Apps are free during the break.",
             textAlign = TextAlign.Center, color = Muted,
         )
-        OutlinedButton({ FocusEngine.giveUp(ctx) }) { Text("End cycle now") }
+        Spacer(Modifier.height(Space.l))
+        TextButton({ FocusEngine.giveUp(ctx) }) { Text("End cycle now") }
     }
 }
 
@@ -452,21 +419,19 @@ private fun BreakView(s: State.Break) {
 private fun ResultView(s: State.Finished) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.runtime.LaunchedEffect(s) { if (FocusEngine.buzzedFor !== s) { FocusEngine.buzzedFor = s; haptic.performHapticFeedback(if (s.success) androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm else androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) } }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-    ) {
+    Page(centred = true) {
         val name = PlantCatalog.byId(s.request.plantId).name
-        SkyWithPlant(s.request.plantId, 1f, !s.success, 300, burst = s.success)
+        SkyWithPlant(s.request.plantId, 1f, !s.success, burst = s.success)
+        Spacer(Modifier.height(Space.l))
         Text(
             when {
                 s.rounds != null -> "${s.blooms} of ${s.rounds} rounds bloomed"
-                s.success -> "Your $name bloomed!"
+                s.success -> "Your $name bloomed"
                 else -> "Your $name wilted"
             },
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(Space.s))
         val detail = when {
             s.reason == null -> "${s.minutes} min of ${listOfNotNull(s.request.tag, s.request.subject).joinToString(" · ")}"
             s.reason == "gave up" -> "You gave up. A shorter session next time?"
@@ -477,7 +442,8 @@ private fun ResultView(s: State.Finished) {
             else -> "You opened ${s.reason}. If you need it while focusing, add it to the allowed apps in Settings."
         }
         Text(detail, color = Muted, textAlign = TextAlign.Center)
-        Button({ FocusEngine.dismiss() }, Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp)) { Text("Done") }
+        Spacer(Modifier.height(Space.xl))
+        PrimaryButton("Done") { FocusEngine.dismiss() }
     }
 }
 
@@ -532,11 +498,11 @@ private fun ClockMode(s: State.Running, onExit: () -> Unit) {
                 }
                 Text(
                     clock(if (sw) now - s.startAt else s.endAt - now),
-                    color = Color(0xFFBDBDC8), fontSize = 64.sp, fontWeight = FontWeight.Light,
+                    color = Color(0xFFBDBDC8), fontSize = Type.display, fontWeight = FontWeight.Light,
                 )
                 Text(
                     listOfNotNull(s.tag, s.subject).joinToString(" \u00B7 ") + if (sw) "" else "  \u00B7  ends $endsAt",
-                    color = Color(0xFF6E6E7A), fontSize = 14.sp,
+                    color = Color(0xFF6E6E7A), fontSize = Type.small,
                 )
             }
         }
@@ -548,5 +514,5 @@ private fun ClockMode(s: State.Running, onExit: () -> Unit) {
 private fun RunningPlant(s: State.Running) {
     val now = rememberNow(10_000) + FocusEngine.clockOffset
     val g = if (s.request.stopwatch) Rules.stopwatchGrowth(now - s.startAt) else Rules.progress(s.startAt, s.endAt, now)
-    SkyWithPlant(s.plantId, g, false, 300)
+    SkyWithPlant(s.plantId, g, false)
 }

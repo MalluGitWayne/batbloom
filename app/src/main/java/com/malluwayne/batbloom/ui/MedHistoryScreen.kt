@@ -17,9 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,7 +89,7 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
                 }
                 Text(
                     if (due > 0) "Last 30 days: ${taken * 100 / due}% of scheduled doses taken" else "Every dose you log shows here",
-                    color = Muted, fontSize = 13.sp,
+                    color = Muted, fontSize = Type.small,
                 )
             }
             if (names.size > 1) item {
@@ -132,7 +129,7 @@ internal fun HistoryRow(e: HistoryEntry, med: MedEntity?, showArt: Boolean = tru
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(
             hTime.format(if (taken) e.actedAt else e.scheduled ?: e.actedAt),
-            Modifier.width(76.dp), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+            Modifier.width(76.dp), fontWeight = FontWeight.SemiBold, fontSize = Type.small,
             color = if (taken) MaterialTheme.colorScheme.onSurface else Muted,
         )
         if (showArt) Box(Modifier.padding(end = 10.dp)) { if (med != null) PillArt(med, 34.dp) else PillArt(VareniclineArt, 34.dp) }
@@ -142,22 +139,22 @@ internal fun HistoryRow(e: HistoryEntry, med: MedEntity?, showArt: Boolean = tru
             Text(e.detail, color = if (showArt) Muted else MaterialTheme.colorScheme.onSurface, fontSize = if (showArt) 12.sp else 14.sp)
             val late = e.minutesLate
             when {
-                !taken -> Text("Skipped" + (e.scheduled?.let { " · ${hTime.format(it)} dose" } ?: ""), color = Muted, fontSize = 12.sp)
+                !taken -> Text("Skipped" + (e.scheduled?.let { " · ${hTime.format(it)} dose" } ?: ""), color = Muted, fontSize = Type.caption)
                 late != null && late > 60 -> Text(
                     "${lateText(late)} late · ${hTime.format(e.scheduled)} dose" +
                         // Taken on a later day: say which, since the time alone would read as this day.
                         if (e.actedAt.toLocalDate() != e.day) " · taken ${DateTimeFormatter.ofPattern("EEE d MMM").format(e.actedAt)}" else "",
-                    color = Gold, fontSize = 12.sp,
+                    color = Late, fontSize = Type.caption,
                 )
-                late != null && late < -60 -> Text("Early · ${hTime.format(e.scheduled)} dose", color = Muted, fontSize = 12.sp)
-                e.scheduled == null -> Text("As needed", color = Muted, fontSize = 12.sp)
+                late != null && late < -60 -> Text("Early · ${hTime.format(e.scheduled)} dose", color = Muted, fontSize = Type.caption)
+                e.scheduled == null -> Text("As needed", color = Muted, fontSize = Type.caption)
             }
         }
         Box(
-            Modifier.size(24.dp).background(if (taken) Teal else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), CircleShape),
+            Modifier.size(24.dp).background(if (taken) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (taken) Icons.Filled.Check else Icons.Filled.Close, if (taken) "Taken" else "Skipped",
+            Icon(if (taken) Lucide.Check else Lucide.Close, if (taken) "Taken" else "Skipped",
                 tint = if (taken) Color(0xFF0B2A26) else Muted, modifier = Modifier.size(15.dp))
         }
     }

@@ -1,11 +1,6 @@
 package com.malluwayne.batbloom.ui
 
 import com.malluwayne.batbloom.focus.FocusEngine
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,10 +88,10 @@ fun HomeScreen(modifier: Modifier) {
                     when (now.hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Good night" },
                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                 )
-                Text(DateTimeFormatter.ofPattern("EEEE, d MMMM").format(today), color = Muted, fontSize = 13.sp)
+                Text(DateTimeFormatter.ofPattern("EEEE, d MMMM").format(today), color = Muted, fontSize = Type.small)
             }
             androidx.compose.material3.IconButton({ Nav.tab.value = TabIds.SETTINGS }) {
-                androidx.compose.material3.Icon(Icons.Filled.Settings, "Settings", tint = Muted)
+                androidx.compose.material3.Icon(Lucide.Settings, "Settings", tint = Muted)
             }
         }
         UpdateBanner { Nav.tab.value = TabIds.SETTINGS }
@@ -109,22 +104,22 @@ fun HomeScreen(modifier: Modifier) {
             SectionCard(modifier = Modifier.clickable { Nav.tab.value = TabIds.FOCUS }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        CardHeader("Focus", Icons.Filled.PlayArrow, TabAccent.Focus)
+                        CardHeader("Focus", Lucide.Timer)
                         // A running timer, stopwatch or break shows here live; otherwise today's total.
                         if (live is FocusEngine.State.Running || live is FocusEngine.State.Break) HomeLiveSession(live) else {
-                        Text(Rules.formatMinutes(stats.todayMinutes), fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                        Text(Rules.formatMinutes(stats.todayMinutes), fontSize = Type.large, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
                         Text(
                             listOfNotNull(
                                 if (stats.streakDays > 0) "${stats.streakDays}-day streak" else null,
                                 "${stats.completed} bloom${if (stats.completed == 1) "" else "s"}",
                             ).joinToString(" \u00B7 "),
-                            color = Muted, fontSize = 13.sp,
+                            color = Muted, fontSize = Type.small,
                         )
                         // Wraps with large text, rather than squeezing the second button.
                         androidx.compose.foundation.layout.FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 10.dp),
                         ) {
-                            val focus = TabAccent.Focus.color()
+                            val focus = Accent
                             Button(
                                 { Nav.tab.value = TabIds.FOCUS },
                                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = focus, contentColor = Color.White),
@@ -136,7 +131,7 @@ fun HomeScreen(modifier: Modifier) {
                         }
                     }
                     Box(
-                        Modifier.padding(start = 12.dp).width(84.dp).height(108.dp).clip(RoundedCornerShape(18.dp)).plantTile(),
+                        Modifier.padding(start = 12.dp).width(84.dp).height(108.dp).clip(RoundedCornerShape(Radius.large)).plantTile(),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         val growing = live as? FocusEngine.State.Running
@@ -170,20 +165,20 @@ fun HomeScreen(modifier: Modifier) {
                     SectionCard(modifier = Modifier.clickable { Nav.tab.value = TabIds.MEDS }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                CardHeader("Medications", PillIcon, TabAccent.Meds)
-                                if (next == null) Text("All ${all.size} doses logged today ✓", fontWeight = FontWeight.SemiBold, color = Teal)
+                                CardHeader("Medications", Lucide.Pill)
+                                if (next == null) Text("All ${all.size} doses logged today ✓", fontWeight = FontWeight.SemiBold, color = Accent)
                                 else {
                                     val late = now.toLocalDateTime().isAfter(next.at.plusMinutes(60))
                                     Text((if (late) "Missed: " else "Next: ") + "${next.name} · ${next.detail}", fontWeight = FontWeight.SemiBold)
                                     Text(
                                         "${tf.format(next.at)} · ${all.count { it.done }} of ${all.size} logged today",
-                                        color = if (late) Gold else Muted, fontSize = 13.sp,
+                                        color = if (late) Late else Muted, fontSize = Type.small,
                                     )
                                 }
                             }
                             Chevron()
                         }
-                        Meter(all.count { it.done }.toFloat() / all.size, TabAccent.Meds.color())
+                        Meter(all.count { it.done }.toFloat() / all.size, Accent)
                     }
                 }
             }
@@ -201,11 +196,11 @@ fun HomeScreen(modifier: Modifier) {
                     SectionCard(modifier = Modifier.clickable { Nav.tab.value = TabIds.QUIT }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                CardHeader("Smoke-free", Icons.Filled.Favorite, TabAccent.Quit)
+                                CardHeader("Smoke-free", Lucide.SmokeFree)
                                 if (p.sinceQuit.isNegative) Text(ChronoUnit.DAYS.between(today, q).let { d -> when { d <= 0 -> "Quit day is today"; d == 1L -> "Quit day is tomorrow"; else -> "Quit day in $d days" } }, fontWeight = FontWeight.SemiBold)
                                 else {
-                                    Text(QuitMath.formatDuration(p.sinceQuit), fontWeight = FontWeight.Bold, fontSize = 22.sp, color = TabAccent.Quit.color())
-                                    Text("${rupees(p.moneySaved)} saved · ${p.notSmoked} not smoked", color = Muted, fontSize = 13.sp)
+                                    Text(QuitMath.formatDuration(p.sinceQuit), fontWeight = FontWeight.Bold, fontSize = Type.title, color = Accent)
+                                    Text("${rupees(p.moneySaved)} saved · ${p.notSmoked} not smoked", color = Muted, fontSize = Type.small)
                                 }
                             }
                             Chevron()
@@ -224,19 +219,19 @@ fun HomeScreen(modifier: Modifier) {
                 SectionCard(modifier = Modifier.clickable { Nav.tab.value = TabIds.EXAM }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            CardHeader("FMGE", BookIcon, TabAccent.Exam)
+                            CardHeader("FMGE", Lucide.Book)
                             Text(
                                 exam?.let { e -> ChronoUnit.DAYS.between(today, e).let { d -> if (d > 0) "$d day${if (d == 1L) "" else "s"} to go" else if (d == 0L) "Exam day!" else "Exam done" } } ?: "Set your exam date",
-                                fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold, fontSize = Type.title,
                             )
                             Text(
                                 "${Rules.formatMinutes(stats.fmgeTodayMinutes)} of ${Rules.formatMinutes(goal)} today",
-                                color = Muted, fontSize = 13.sp,
+                                color = Muted, fontSize = Type.small,
                             )
                         }
                         Chevron()
                     }
-                    if (goal > 0) Meter((stats.fmgeTodayMinutes.toFloat() / goal).coerceAtMost(1f), TabAccent.Exam.color())
+                    if (goal > 0) Meter((stats.fmgeTodayMinutes.toFloat() / goal).coerceAtMost(1f), Accent)
                 }
             }
 
@@ -249,9 +244,9 @@ fun HomeScreen(modifier: Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     latest?.let { Emblem(it, true, 56.dp) }
                     Column(Modifier.weight(1f).padding(start = if (latest != null) 12.dp else 0.dp)) {
-                        CardHeader("Achievements", Icons.Filled.Star, TabAccent.Awards)
+                        CardHeader("Achievements", Lucide.Award)
                         Text("${Badges.points(earned)} pts · ${earned.size} of ${Badges.all.size}", fontWeight = FontWeight.Bold)
-                        latest?.let { Text("Latest: ${it.title}", color = Muted, fontSize = 13.sp) }
+                        latest?.let { Text("Latest: ${it.title}", color = Muted, fontSize = Type.small) }
                     }
                     Chevron()
                 }
@@ -287,25 +282,25 @@ object HomeCards {
 @Composable
 private fun HomeLiveSession(state: FocusEngine.State) {
     val now = rememberNow() + FocusEngine.clockOffset
-    val focus = TabAccent.Focus.color()
+    val focus = Accent
     when (state) {
         is FocusEngine.State.Running -> {
             val sw = state.request.stopwatch
-            Text(clock(if (sw) now - state.startAt else state.endAt - now), fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            Text(clock(if (sw) now - state.startAt else state.endAt - now), fontSize = Type.large, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
             Text(
                 listOfNotNull(
                     if (sw) "Stopwatch" else "Timer", state.tag, state.subject,
                     state.round?.let { "round $it of ${state.request.plan?.rounds}" },
                 ).joinToString(" \u00B7 "),
-                color = Muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                color = Muted, fontSize = Type.small, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             state.warningSeconds?.let {
-                Text("Wilting: go back within ${it}s", color = MaterialTheme.colorScheme.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Wilting: go back within ${it}s", color = MaterialTheme.colorScheme.error, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
             }
         }
         is FocusEngine.State.Break -> {
-            Text(clock(state.endAt - now), fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-            Text((if (state.long) "Long break" else "Short break") + " \u00B7 round ${state.nextRound} next", color = Muted, fontSize = 13.sp)
+            Text(clock(state.endAt - now), fontSize = Type.large, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            Text((if (state.long) "Long break" else "Short break") + " \u00B7 round ${state.nextRound} next", color = Muted, fontSize = Type.small)
         }
         else -> Unit
     }

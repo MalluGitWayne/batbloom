@@ -126,7 +126,7 @@ fun ExamScreen(modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Exam", style = MaterialTheme.typography.headlineMedium)
-                Text("FMGE preparation", color = Muted, fontSize = 13.sp)
+                Text("FMGE preparation", color = Muted, fontSize = Type.small)
             }
             TextButton({ settings = true }) { Text("Edit") }
         }
@@ -134,13 +134,13 @@ fun ExamScreen(modifier: Modifier) {
         // Countdown
         Box(
             Modifier.fillMaxWidth().background(
-                MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp),
+                MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radius.large),
             ).clickable { settings = true }.padding(20.dp),
         ) {
             val e = exam
             if (e == null) Column {
                 Text("When is your exam?", style = MaterialTheme.typography.titleLarge)
-                Text("Set the date to see a countdown and whether your pace will cover every subject in time.", color = Muted, fontSize = 13.sp)
+                Text("Set the date to see a countdown and whether your pace will cover every subject in time.", color = Muted, fontSize = Type.small)
                 Button({ settings = true }, Modifier.padding(top = 10.dp)) { Text("Set exam date") }
             } else {
                 val days = ChronoUnit.DAYS.between(today, e)
@@ -148,21 +148,21 @@ fun ExamScreen(modifier: Modifier) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             when { days > 0 -> "$days"; days == 0L -> "Today"; else -> "Done" },
-                            fontSize = 52.sp, fontWeight = FontWeight.Black,
+                            fontSize = Type.display, fontWeight = FontWeight.Black,
                         )
                         Text(
                             when { days > 1 -> "days to FMGE"; days == 1L -> "day to FMGE"; days == 0L -> "Exam day. Good luck!"; else -> "Exam was ${-days} days ago" },
                             color = Muted,
                         )
-                        Text(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy").format(e), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy").format(e), color = Muted, fontSize = Type.caption, modifier = Modifier.padding(top = 4.dp))
                     }
                     if (days > 0) {
                         val weeks = days / 7
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("$weeks", color = Lavender, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Text("weeks", color = Muted, fontSize = 12.sp)
+                            Text("$weeks", color = Accent, fontSize = Type.large, fontWeight = FontWeight.Bold)
+                            Text("weeks", color = Muted, fontSize = Type.caption)
                             val untouched = subjects.count { it.minutes == 0 }
-                            if (untouched > 0) Text("$untouched subjects\nnot started", color = Gold, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.padding(top = 6.dp))
+                            if (untouched > 0) Text("$untouched subjects\nnot started", color = Late, fontSize = Type.caption, textAlign = TextAlign.End, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
                 }
@@ -173,14 +173,14 @@ fun ExamScreen(modifier: Modifier) {
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Study", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (streak > 0) Text("$streak-day streak", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                if (streak > 0) Text("$streak-day streak", color = Late, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
             }
             val dayFmt = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM", locale) }
             BarChart(
                 values = week.map { it.second.toFloat() },
                 labels = week.map { (d, _) -> d.dayOfWeek.getDisplayName(TextStyle.NARROW, locale) },
                 names = week.map { (d, _) -> if (d == today) "today" else dayFmt.format(d) },
-                color = Lavender,
+                color = Accent,
                 format = { Rules.formatMinutes(it.toInt()) },
                 reference = goal.toFloat().takeIf { goal > 0 },
                 referenceLabel = "daily goal ${Rules.formatMinutes(goal)}",
@@ -197,24 +197,24 @@ fun ExamScreen(modifier: Modifier) {
             val done = mcq[today] ?: 0
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
-                    Text("$done", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Text("of $mcqGoal questions today", color = Muted, fontSize = 13.sp, maxLines = 1)
+                    Text("$done", fontSize = Type.large, fontWeight = FontWeight.Bold)
+                    Text("of $mcqGoal questions today", color = Muted, fontSize = Type.small, maxLines = 1)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("${ExamPlan.mcqWeek(mcq, today)}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Lavender)
-                    Text("this week \u00B7 ${ExamPlan.mcqStreak(mcq, today)}-day streak", color = Muted, fontSize = 12.sp)
+                    Text("${ExamPlan.mcqWeek(mcq, today)}", fontSize = Type.title, fontWeight = FontWeight.Bold, color = Accent)
+                    Text("this week \u00B7 ${ExamPlan.mcqStreak(mcq, today)}-day streak", color = Muted, fontSize = Type.caption)
                 }
             }
             val timed = remember(sessions, today) {
                 sessions.filter { it.tag == Tags.FMGE && it.subject == Tags.MCQ && it.status == Status.DONE && Stats.dayOf(it.startedAt, zone) == today }.sumOf { it.plannedMinutes }
             }
-            if (timed > 0) Text("Plus ${Rules.formatMinutes(timed)} of timed MCQ practice today", color = Muted, fontSize = 12.sp)
-            Meter(done.toFloat() / mcqGoal.coerceAtLeast(1), Lavender)
+            if (timed > 0) Text("Plus ${Rules.formatMinutes(timed)} of timed MCQ practice today", color = Muted, fontSize = Type.caption)
+            Meter(done.toFloat() / mcqGoal.coerceAtLeast(1), Accent)
             ExamPlan.accuracy(practice, today)?.let { (right, asked) ->
                 val pct = right * 100 / asked
                 Text(
                     "Accuracy $pct% this week \u00B7 $right of $asked right",
-                    color = if (pct >= ExamPlan.PASS_PERCENT) Teal else Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (pct >= ExamPlan.PASS_PERCENT) Accent else Late, fontSize = Type.small, fontWeight = FontWeight.SemiBold,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -227,7 +227,7 @@ fun ExamScreen(modifier: Modifier) {
         // All subjects
         SectionCard("Subjects") {
             val covered = subjects.count { it.minutes > 0 }
-            Text("$covered of ${subjects.size} started", color = Muted, fontSize = 13.sp)
+            Text("$covered of ${subjects.size} started", color = Muted, fontSize = Type.small)
             // Pace: when every subject will have been started, at the rate so far.
             val first = remember(studiedDays) { studiedDays.values.flatten().minOrNull() }
             ExamPlan.pace(subjects, first, today, exam)?.let { p ->
@@ -241,22 +241,22 @@ fun ExamScreen(modifier: Modifier) {
                         exam == today -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}. Your exam is today: good luck!"
                         else -> "At this pace, all ${p.total} started by ${df.format(p.finishOn)}, after your exam. Start about ${p.neededPerWeek} new a week to finish in time."
                     },
-                    color = if (p.onTrack) Teal else Gold, fontSize = 13.sp,
+                    color = if (p.onTrack) Accent else Late, fontSize = Type.small,
                 )
             }
-            Meter(covered.toFloat() / subjects.size, Lavender)
+            Meter(covered.toFloat() / subjects.size, Accent)
             val max = subjects.maxOf { it.minutes }.coerceAtLeast(1)
             val list = subjects.sortedWith(compareByDescending<Revision.SubjectStatus> { it.minutes > 0 }.thenByDescending { it.minutes })
             (if (showAll) list else list.take(8)).forEach { s ->
                 Column(Modifier.fillMaxWidth().clickable { study(s.subject) }.padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.subject, Modifier.weight(1f), fontSize = 14.sp)
+                        Text(s.subject, Modifier.weight(1f), fontSize = Type.small)
                         Text(
                             if (s.minutes > 0) Rules.formatMinutes(s.minutes) + " \u00B7 " + ago(s.lastStudied!!, today) else "\u2014",
-                            fontSize = 12.sp, color = Muted,
+                            fontSize = Type.caption, color = Muted,
                         )
                     }
-                    if (s.minutes > 0) Meter(s.minutes.toFloat() / max, Lavender, height = 4.dp)
+                    if (s.minutes > 0) Meter(s.minutes.toFloat() / max, Accent, height = 4.dp)
                 }
             }
             if (list.size > 8) CardLink({ showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all ${list.size} subjects") }
@@ -265,37 +265,37 @@ fun ExamScreen(modifier: Modifier) {
         // Mock tests
         val tests = remember(testsJson) { ExamPlan.parseTests(testsJson) }
         SectionCard("Mock tests") {
-            if (tests.isEmpty()) Text("Add your grand test and mock scores to see your trend against the pass mark (150 of 300).", color = Muted, fontSize = 13.sp)
+            if (tests.isEmpty()) Text("Add your grand test and mock scores to see your trend against the pass mark (150 of 300).", color = Muted, fontSize = Type.small)
             else {
                 val last = tests.last()
                 Row(verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {
-                        Text("${last.percent}%", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = if (last.percent >= ExamPlan.PASS_PERCENT) Teal else Gold)
-                        Text("latest \u00B7 ${last.score}/${last.total}" + last.name.let { if (it.isBlank()) "" else " \u00B7 $it" }, color = Muted, fontSize = 13.sp)
+                        Text("${last.percent}%", fontSize = Type.large, fontWeight = FontWeight.Bold, color = if (last.percent >= ExamPlan.PASS_PERCENT) Accent else Late)
+                        Text("latest \u00B7 ${last.score}/${last.total}" + last.name.let { if (it.isBlank()) "" else " \u00B7 $it" }, color = Muted, fontSize = Type.small)
                     }
                     if (tests.size > 1) {
                         val diff = last.percent - tests[tests.size - 2].percent
-                        Text((if (diff >= 0) "+" else "") + "$diff%", color = if (diff >= 0) Teal else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                        Text((if (diff >= 0) "+" else "") + "$diff%", color = if (diff >= 0) Accent else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     }
                 }
                 val shown = tests.takeLast(10)
-                LineChart(shown.map { it.percent }, shown.map { DateTimeFormatter.ofPattern("d MMM").format(it.date) }, ExamPlan.PASS_PERCENT, Lavender)
+                LineChart(shown.map { it.percent }, shown.map { DateTimeFormatter.ofPattern("d MMM").format(it.date) }, ExamPlan.PASS_PERCENT, Accent)
                 val weak = remember(tests, practice) { ExamPlan.weakSubjects(tests + practice) }
                 if (weak.isNotEmpty()) {
-                    Text("Weakest subjects", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Weakest subjects", fontWeight = FontWeight.SemiBold, fontSize = Type.small)
                     weak.forEach { w ->
                         Row(Modifier.fillMaxWidth().clickable { study(w.subject) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(w.subject, Modifier.weight(1f), fontSize = 13.sp)
-                            Text("${w.percent}% · ${w.correct}/${w.asked}", color = if (w.percent >= ExamPlan.PASS_PERCENT) Muted else Gold, fontSize = 13.sp)
-                            Text("  Study", color = Lavender, fontSize = 13.sp)
+                            Text(w.subject, Modifier.weight(1f), fontSize = Type.small)
+                            Text("${w.percent}% · ${w.correct}/${w.asked}", color = if (w.percent >= ExamPlan.PASS_PERCENT) Muted else Late, fontSize = Type.small)
+                            Text("  Study", color = Accent, fontSize = Type.small)
                         }
                     }
                     androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
                 tests.takeLast(5).reversed().forEach { tst ->
                     Row {
-                        Text(DateTimeFormatter.ofPattern("d MMM").format(tst.date) + tst.name.let { if (it.isBlank()) "" else " \u00B7 $it" }, Modifier.weight(1f), fontSize = 13.sp)
-                        Text("${tst.score}/${tst.total} \u00B7 ${tst.percent}%", fontSize = 13.sp, color = Muted)
+                        Text(DateTimeFormatter.ofPattern("d MMM").format(tst.date) + tst.name.let { if (it.isBlank()) "" else " \u00B7 $it" }, Modifier.weight(1f), fontSize = Type.small)
+                        Text("${tst.score}/${tst.total} \u00B7 ${tst.percent}%", fontSize = Type.small, color = Muted)
                     }
                 }
             }
@@ -328,7 +328,7 @@ fun ExamScreen(modifier: Modifier) {
                                 }
                             }
                         }
-                        Text("With the number right, Batbloom tracks your accuracy and finds weak subjects.", color = Muted, fontSize = 12.sp)
+                        Text("With the number right, Batbloom tracks your accuracy and finds weak subjects.", color = Muted, fontSize = Type.caption)
                     }
                 }
             },
@@ -363,10 +363,10 @@ fun ExamScreen(modifier: Modifier) {
                     NumberBox("Out of", total, whole = true) { total = it }
                     TextButton({ breakdown = !breakdown }) { Text(if (breakdown) "Hide subject scores" else "Add subject scores (optional)") }
                     if (breakdown) {
-                        Text("Correct / questions for any subjects you know. This finds your weakest subjects.", color = Muted, fontSize = 12.sp)
+                        Text("Correct / questions for any subjects you know. This finds your weakest subjects.", color = Muted, fontSize = Type.caption)
                         subjects.forEach { st ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(st.subject, Modifier.weight(1f), fontSize = 13.sp)
+                                Text(st.subject, Modifier.weight(1f), fontSize = Type.small)
                                 SmallNumber(correct[st.subject].orEmpty()) { correct[st.subject] = it }
                                 Text("/", color = Muted)
                                 SmallNumber(asked[st.subject].orEmpty()) { asked[st.subject] = it }

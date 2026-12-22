@@ -134,11 +134,11 @@ class BloomWidget : AppWidgetProvider() {
                             else r - (r - l) * 0.12f + (k - 1) * mini * 0.86f
                             if (x < 4f * scale || x + mini > size.width - 4f * scale) return@forEachIndexed
                             inset(x, b - mini, size.width - x - mini, size.height - b) {
-                                drawPlant(PlantCatalog.byId(id), 1f, wilted, 0f, 0.8f)
+                                drawPlant(PlantCatalog.byId(id), 1f, wilted, 0f)
                             }
                         }
                         inset(l, t, size.width - r, size.height - b) {
-                            drawPlant(PlantCatalog.byId(plantId), growth, withered, 0f, 1f)
+                            drawPlant(PlantCatalog.byId(plantId), growth, withered, 0f)
                         }
                     }
                 }

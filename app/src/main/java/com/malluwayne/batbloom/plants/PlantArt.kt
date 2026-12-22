@@ -47,11 +47,11 @@ fun PlantArt(
     val g by animateFloatAsState(growth, tween(900), label = "growth")
     if (animate) {
         val t = rememberInfiniteTransition(label = "plant")
-        val phase by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "sway")
-        val pulse by t.animateFloat(0.75f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "glow")
-        Canvas(modifier) { drawPlant(spec, g, withered, if (withered) 0f else sin(phase), pulse) }
+        // Slow enough to notice only when you look. It stands still when the phone's animations are off.
+        val phase = t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "sway")
+        Canvas(modifier) { drawPlant(spec, g, withered, if (withered) 0f else sin(phase.value) * 0.6f) }
     } else {
-        Canvas(modifier) { drawPlant(spec, growth, withered, 0f, 1f) }
+        Canvas(modifier) { drawPlant(spec, growth, withered, 0f) }
     }
 }
 
@@ -62,14 +62,14 @@ private fun bezier(p0: Offset, c: Offset, p1: Offset, t: Float): Offset {
     return p0 * (u * u) + c * (2 * u * t) + p1 * (t * t)
 }
 
-fun DrawScope.drawPlant(spec: PlantSpec, growth: Float, withered: Boolean, sway: Float, glow: Float) {
+fun DrawScope.drawPlant(spec: PlantSpec, growth: Float, withered: Boolean, sway: Float) {
     // Draw in a bottom-centred square so the plant keeps its shape in wide or tall boxes.
     val side = min(size.width, size.height)
     val dx = (size.width - side) / 2
-    inset(dx, size.height - side, dx, 0f) { drawPlantSquare(spec, growth, withered, sway, glow) }
+    inset(dx, size.height - side, dx, 0f) { drawPlantSquare(spec, growth, withered, sway) }
 }
 
-private fun DrawScope.drawPlantSquare(spec: PlantSpec, growth: Float, withered: Boolean, sway: Float, glow: Float) {
+private fun DrawScope.drawPlantSquare(spec: PlantSpec, growth: Float, withered: Boolean, sway: Float) {
     val w = size.width
     val h = size.height
     val cx = w / 2
@@ -81,19 +81,15 @@ private fun DrawScope.drawPlantSquare(spec: PlantSpec, growth: Float, withered: 
 
     if (g < 0.10f) {
         val seed = Offset(cx, groundY - h * 0.03f)
-        if (!withered) drawCircle(
-            Brush.radialGradient(listOf(spec.glow.copy(alpha = 0.5f * glow), Color.Transparent), seed, w * 0.1f),
-            w * 0.1f, seed,
-        )
         val s = 0.6f + g * 4f
         drawOval(Color(0xFF8A6B4A).wilted(withered), Offset(seed.x - w * 0.025f * s, seed.y - w * 0.018f * s), Size(w * 0.05f * s, w * 0.036f * s))
         return
     }
     val t = ((g - 0.10f) / 0.90f).coerceIn(0f, 1f)
     when (spec.kind) {
-        PlantKind.Flower -> drawFlower(spec, t, g >= 1f, withered, sway, glow, cx, groundY)
-        PlantKind.Cactus -> drawCactus(spec, t, withered, sway, glow, cx, groundY)
-        PlantKind.Mushroom -> drawMushroom(spec, t, withered, sway, glow, cx, groundY)
+        PlantKind.Flower -> drawFlower(spec, t, g >= 1f, withered, sway, cx, groundY)
+        PlantKind.Cactus -> drawCactus(spec, t, withered, sway, cx, groundY)
+        PlantKind.Mushroom -> drawMushroom(spec, t, withered, sway, cx, groundY)
     }
 }
 
@@ -139,7 +135,7 @@ private fun petalPath(shape: PetalShape, len: Float, wd: Float): Path = Path().a
 }
 
 private fun DrawScope.drawFlower(
-    spec: PlantSpec, t: Float, full: Boolean, withered: Boolean, sway: Float, glow: Float, cx: Float, groundY: Float,
+    spec: PlantSpec, t: Float, full: Boolean, withered: Boolean, sway: Float, cx: Float, groundY: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -176,10 +172,6 @@ private fun DrawScope.drawFlower(
     val petal = spec.petal.wilted(withered)
     val inner = spec.petalInner.wilted(withered)
 
-    if (!withered && open > 0f) {
-        val r = w * 0.30f
-        drawCircle(Brush.radialGradient(listOf(spec.glow.copy(alpha = 0.28f * open * glow), Color.Transparent), top, r), r, top)
-    }
     if (withered) {
         // A few limp petals hanging down, the rest fallen on the soil.
         val n = (spec.petals / 2).coerceAtLeast(2)
@@ -222,7 +214,7 @@ private fun DrawScope.drawFlower(
 }
 
 private fun DrawScope.drawCactus(
-    spec: PlantSpec, t: Float, withered: Boolean, sway: Float, glow: Float, cx: Float, groundY: Float,
+    spec: PlantSpec, t: Float, withered: Boolean, sway: Float, cx: Float, groundY: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -251,8 +243,6 @@ private fun DrawScope.drawCactus(
         val bloom = ((t - 0.7f) / 0.3f).coerceIn(0f, 1f)
         if (bloom > 0f && !withered) {
             val c = Offset(cx, topY + bodyW * 0.1f)
-            val r = w * 0.22f
-            drawCircle(Brush.radialGradient(listOf(spec.glow.copy(alpha = 0.28f * bloom * glow), Color.Transparent), c, r), r, c)
             val len = w * 0.075f * bloom
             for (i in 0 until spec.petals) {
                 rotate(-90f + i * (180f / (spec.petals - 1)), c) {
@@ -268,7 +258,7 @@ private fun DrawScope.drawCactus(
 }
 
 private fun DrawScope.drawMushroom(
-    spec: PlantSpec, t: Float, withered: Boolean, sway: Float, glow: Float, cx: Float, groundY: Float,
+    spec: PlantSpec, t: Float, withered: Boolean, sway: Float, cx: Float, groundY: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -283,11 +273,6 @@ private fun DrawScope.drawMushroom(
         rotate(tilt, Offset(x, baseY)) {
             drawRoundRect(stalk, Offset(x - sw / 2, baseY - sh), Size(sw, sh), CornerRadius(sw / 2))
             val capTop = baseY - sh - capW * 0.32f
-            if (!withered) {
-                val r = capW * 1.1f
-                val c = Offset(x, baseY - sh)
-                drawCircle(Brush.radialGradient(listOf(spec.glow.copy(alpha = 0.3f * glow * scale), Color.Transparent), c, r), r, c)
-            }
             drawArc(cap, 180f, 180f, true, Offset(x - capW / 2, capTop), Size(capW, capW * 0.75f))
             drawArc(spec.petalInner.wilted(withered).copy(alpha = 0.7f), 200f, 60f, true, Offset(x - capW * 0.4f, capTop + capW * 0.05f), Size(capW * 0.8f, capW * 0.6f))
             val dots = listOf(Offset(-0.22f, 0.18f), Offset(0.05f, 0.08f), Offset(0.25f, 0.2f))
@@ -307,27 +292,28 @@ private fun DrawScope.drawMushroom(
 fun NightSky(modifier: Modifier = Modifier, animate: Boolean = true) {
     if (!animate) { Canvas(modifier) { drawSky(0.3f, 0f) }; return }
     val t = rememberInfiniteTransition(label = "sky")
-    val fly = t.animateFloat(0f, 1f, infiniteRepeatable(tween(28000, easing = LinearEasing)), label = "bat")
-    val twinkle = t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "tw")
+    val fly = t.animateFloat(0f, 1f, infiniteRepeatable(tween(45000, easing = LinearEasing)), label = "bat")
+    val twinkle = t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "tw")
     // The animated values are read while drawing, so each frame redraws the canvas without recomposing the screen.
     Canvas(modifier) { drawSky(fly.value, twinkle.value) }
 }
 
 private val skyStars = Random(42).let { r -> List(14) { Triple(r.nextFloat(), r.nextFloat() * 0.6f, r.nextFloat()) } }
 
-/** The night sky: gradient, a few stars, a crescent moon and a bat. Also used to paint the home-screen widget. */
+/** The night behind every plant. */
+val NightColor = Color(0xFF171A36)
+
+/** The night sky: a flat colour, a few stars, a crescent moon and a bat. Also used to paint the home-screen widget. */
 /** 0 = night (default), 1 = pure black, 2 = pale dawn (light theme widgets). */
 fun DrawScope.drawSky(fly: Float = 0.3f, twinkle: Float = 0f, moonAt: Offset = Offset(0.80f, 0.16f), bats: Boolean = true, style: Int = 0) {
     val w = size.width
     val h = size.height
     drawRect(
-        Brush.verticalGradient(
-            when (style) {
-                1 -> listOf(Color(0xFF000000), Color(0xFF000000), Color(0xFF07060D))
-                2 -> listOf(Color(0xFFEDE9FA), Color(0xFFDCD4F2), Color(0xFFC9BDE8))
-                else -> listOf(Color(0xFF070A18), Color(0xFF141A38), Color(0xFF221B3D))
-            },
-        ),
+        when (style) {
+            1 -> Color(0xFF000000)
+            2 -> Color(0xFFE4E0F5)
+            else -> NightColor
+        },
     )
     if (style != 2) skyStars.forEach { (x, y, s) ->
         val a = 0.25f + 0.3f * ((sin(twinkle + s * 9f) + 1f) / 2f)
@@ -335,7 +321,6 @@ fun DrawScope.drawSky(fly: Float = 0.3f, twinkle: Float = 0f, moonAt: Offset = O
     }
     val moonC = Offset(w * moonAt.x, h * moonAt.y)
     val moonR = min(w, h) * 0.075f
-    drawCircle(Brush.radialGradient(listOf(Color(0x1AFFF3C4), Color.Transparent), moonC, moonR * 2.4f), moonR * 2.4f, moonC)
     val moon = Path().apply { addOval(Rect(moonC, moonR)) }
     val bite = Path().apply { addOval(Rect(moonC + Offset(moonR * 0.45f, -moonR * 0.2f), moonR * 0.9f)) }
     drawPath(Path.combine(PathOperation.Difference, moon, bite), if (style == 2) Color(0xFFE2B455) else Color(0xFFFFF3C4))

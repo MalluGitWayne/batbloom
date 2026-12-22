@@ -1,9 +1,5 @@
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -32,102 +28,90 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/** The app's own colours for one theme (accents tuned so they read on that background). */
+// Every design value lives in this file: colours, text sizes, spacing and corners.
+
+/** The only text sizes. Difference comes from size and weight, not from colour. */
+object Type {
+    val caption = 12.sp
+    val small = 14.sp
+    val body = 16.sp
+    val title = 20.sp
+    val large = 34.sp
+    val display = 56.sp
+}
+
+/** Distances: steps of 8, and 4 for fine details. */
+object Space {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 16.dp
+    val l = 24.dp
+    val xl = 32.dp
+}
+
+/** Corners: small things, buttons and groups, large cards and pictures. */
+object Radius {
+    val small = 8.dp
+    val medium = 12.dp
+    val large = 20.dp
+}
+
+/** On tablets and wide windows the content stays this wide, centred, instead of stretching. */
+val ContentWidth = 560.dp
+
+/** The colours of one theme: neutral greys, one accent for actions and what's selected, and orange for what's late. */
 data class Palette(
-    val lavender: Color,
-    val teal: Color,
-    val gold: Color,
-    val night: Color,
+    val accent: Color,
+    /** Text on a filled accent button. */
+    val onAccent: Color,
+    val late: Color,
+    val background: Color,
     val panel: Color,
     val muted: Color,
     val isLight: Boolean,
 )
 
-// Neutral greys like iOS's grouped lists: a plain background, cards one step lighter (or white), no borders.
-// [lavender] is the accent: each tab swaps in its own colour (see TabAccent). Teal means done, gold means late.
-val DarkPalette = Palette(Color(0xFF7D7AFF), Color(0xFF30D158), Color(0xFFFFB340), Color(0xFF111113), Color(0xFF1E1E21), Color(0xFF98989F), false)
-val OledPalette = DarkPalette.copy(night = Color(0xFF000000), panel = Color(0xFF161618), muted = Color(0xFF8E8E93))
-val LightPalette = Palette(Color(0xFF5856D6), Color(0xFF1F8A3A), Color(0xFFC46A00), Color(0xFFF2F2F7), Color(0xFFFFFFFF), Color(0xFF6E6E73), true)
-
-/**
- * Each part of the app has its own colour, the way Apple's apps do: buttons, switches, charts and headers on that
- * tab take it. Dark themes get the brighter shade, Light the deeper one so text stays readable on white.
- */
-enum class TabAccent(val dark: Color, val light: Color) {
-    Home(Color(0xFF7D7AFF), Color(0xFF5856D6)),      // indigo
-    Focus(Color(0xFFBF5AF2), Color(0xFF9A3BC4)),     // purple
-    Exam(Color(0xFF0A84FF), Color(0xFF0066D6)),      // blue
-    Quit(Color(0xFF30D158), Color(0xFF1F8A3A)),      // green
-    Meds(Color(0xFF64D2FF), Color(0xFF0A7FB0)),      // cyan
-    Awards(Color(0xFFFF9F0A), Color(0xFFC25700)),    // orange
-    Settings(Color(0xFF8E8E93), Color(0xFF6E6E73)),  // grey
-    ;
-    @Composable @androidx.compose.runtime.ReadOnlyComposable
-    fun color(): Color = if (LocalPalette.current.isLight) light else dark
-}
-
-/** Runs [content] in a tab's colour: the accent, primary buttons, switches and selection all follow it. */
-@Composable
-fun TabTheme(accent: TabAccent, content: @Composable () -> Unit) {
-    val base = LocalPalette.current
-    val a = if (base.isLight) accent.light else accent.dark
-    // Settings stays grey, but its switches and buttons keep iOS's blue so they still look tappable.
-    val action = if (accent == TabAccent.Settings) TabAccent.Exam.let { if (base.isLight) it.light else it.dark } else a
-    val onAction = if (action.luminance() > 0.45f) Color(0xFF0B0B0F) else Color.White
-    val scheme = MaterialTheme.colorScheme
-    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides base.copy(lavender = action)) {
-        MaterialTheme(
-            colorScheme = scheme.copy(
-                primary = action, onPrimary = onAction,
-                primaryContainer = action.copy(alpha = if (base.isLight) 0.14f else 0.22f).compositeOver(scheme.surfaceContainer),
-                onPrimaryContainer = action,
-            ),
-            typography = MaterialTheme.typography, content = content,
-        )
-    }
-}
+val DarkPalette = Palette(Color(0xFF9F9DFF), Color(0xFF12112E), Color(0xFFFFB340), Color(0xFF111113), Color(0xFF1E1E21), Color(0xFFA1A1A8), false)
+val OledPalette = DarkPalette.copy(background = Color(0xFF000000), panel = Color(0xFF161618))
+val LightPalette = Palette(Color(0xFF5856D6), Color(0xFFFFFFFF), Color(0xFFA65300), Color(0xFFF2F2F7), Color(0xFFFFFFFF), Color(0xFF636368), true)
 
 val LocalPalette = androidx.compose.runtime.staticCompositionLocalOf { DarkPalette }
 
-val Lavender: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.lavender
-val Teal: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.teal
-val Gold: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.gold
-val Night: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.night
+val Accent: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.accent
+val Late: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.late
 val Panel: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.panel
 val Muted: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPalette.current.muted
 
 enum class ThemeMode(val label: String) { System("System"), Dark("Dark"), Oled("OLED black"), Light("Light") }
 
 private fun darkScheme(p: Palette) = darkColorScheme(
-    primary = p.lavender,
-    onPrimary = Color(0xFF0B0B0F),
-    primaryContainer = Color(0xFF3A2C6B),
-    onPrimaryContainer = Color(0xFFE9E0FF),
-    secondary = p.teal,
-    onSecondary = Color(0xFF00332C),
+    primary = p.accent,
+    onPrimary = p.onAccent,
+    primaryContainer = Color(0xFF2E2D4F),
+    onPrimaryContainer = Color(0xFFE3E2FF),
+    secondary = p.accent,
+    onSecondary = p.onAccent,
     // Neutral: progress-bar tracks, the selected tab and chips stay quiet instead of tinted green.
-    secondaryContainer = if (p.night == Color(0xFF000000)) Color(0xFF1C1C1E) else Color(0xFF2C2C2E),
+    secondaryContainer = if (p.background == Color(0xFF000000)) Color(0xFF1C1C1E) else Color(0xFF2C2C2E),
     onSecondaryContainer = Color(0xFFF2F2F7),
-    tertiary = p.gold,
+    tertiary = p.late,
     onTertiary = Color(0xFF2A1E00),
     tertiaryContainer = Color(0xFF4A3A10),
-    background = p.night,
+    background = p.background,
     onBackground = Color(0xFFF2F2F7),
-    surface = p.night,
+    surface = p.background,
     onSurface = Color(0xFFF2F2F7),
-    surfaceVariant = if (p.night == Color(0xFF000000)) Color(0xFF1C1C1E) else Color(0xFF26262A),
+    surfaceVariant = if (p.background == Color(0xFF000000)) Color(0xFF1C1C1E) else Color(0xFF26262A),
     onSurfaceVariant = Color(0xFFC7C7CC),
     surfaceContainer = p.panel,
-    surfaceContainerHigh = if (p.night == Color(0xFF000000)) Color(0xFF1C1C1E) else Color(0xFF26262A),
-    surfaceContainerHighest = if (p.night == Color(0xFF000000)) Color(0xFF2C2C2E) else Color(0xFF323236),
-    surfaceContainerLow = if (p.night == Color(0xFF000000)) Color(0xFF0A0A0B) else Color(0xFF161618),
+    surfaceContainerHigh = if (p.background == Color(0xFF000000)) Color(0xFF1C1C1E) else Color(0xFF26262A),
+    surfaceContainerHighest = if (p.background == Color(0xFF000000)) Color(0xFF2C2C2E) else Color(0xFF323236),
+    surfaceContainerLow = if (p.background == Color(0xFF000000)) Color(0xFF0A0A0B) else Color(0xFF161618),
     error = Color(0xFFFF6961),
     errorContainer = Color(0xFF5C1A1A),
     onErrorContainer = Color(0xFFFFDAD6),
@@ -136,20 +120,20 @@ private fun darkScheme(p: Palette) = darkColorScheme(
 )
 
 private fun lightScheme(p: Palette) = androidx.compose.material3.lightColorScheme(
-    primary = p.lavender,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6DEFF),
-    onPrimaryContainer = Color(0xFF21005D),
-    secondary = p.teal,
+    primary = p.accent,
+    onPrimary = p.onAccent,
+    primaryContainer = Color(0xFFE4E3FA),
+    onPrimaryContainer = Color(0xFF2B2A7A),
+    secondary = p.accent,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFE5E5EA),
     onSecondaryContainer = Color(0xFF1C1C1E),
-    tertiary = p.gold,
+    tertiary = p.late,
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFE6B3),
-    background = p.night,
+    background = p.background,
     onBackground = Color(0xFF1C1C1E),
-    surface = p.night,
+    surface = p.background,
     onSurface = Color(0xFF1C1C1E),
     surfaceVariant = Color(0xFFE5E5EA),
     onSurfaceVariant = Color(0xFF48484A),
@@ -173,24 +157,29 @@ fun resolvePalette(mode: ThemeMode): Palette = when (mode) {
     ThemeMode.System -> if (androidx.compose.foundation.isSystemInDarkTheme()) DarkPalette else LightPalette
 }
 
+/** Material's own styles, brought down to the six sizes in [Type], set tight as on iOS. */
 private val type = androidx.compose.material3.Typography().let { t ->
-    // Android's default styles space letters out; every style is set tight here, as on iOS.
-    fun androidx.compose.ui.text.TextStyle.tight() = copy(letterSpacing = 0.sp)
+    fun androidx.compose.ui.text.TextStyle.at(
+        size: androidx.compose.ui.unit.TextUnit, line: Int, weight: FontWeight = FontWeight.Normal, spacing: Double = 0.0,
+    ) = copy(fontSize = size, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing.sp)
+    val bold = FontWeight.Bold
+    val semi = FontWeight.SemiBold
     t.copy(
-        displayLarge = t.displayLarge.tight(), displayMedium = t.displayMedium.tight(), displaySmall = t.displaySmall.tight(),
-        headlineLarge = t.headlineLarge.tight(),
-        headlineMedium = t.headlineMedium.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-        titleLarge = t.titleLarge.tight(),
-        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-        titleSmall = t.titleSmall.tight(),
-        bodyLarge = t.bodyLarge.tight(),
-        bodyMedium = t.bodyMedium.copy(lineHeight = 20.sp, letterSpacing = 0.sp),
-        bodySmall = t.bodySmall.tight(),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-        labelMedium = t.labelMedium.tight(), labelSmall = t.labelSmall.tight(),
+        // The timer: digits of one width, so it doesn't wobble as it counts.
+        displayLarge = t.displayLarge.at(Type.display, 64, spacing = -1.0).copy(fontFeatureSettings = "tnum"),
+        displayMedium = t.displayMedium.at(Type.display, 64), displaySmall = t.displaySmall.at(Type.large, 41, bold, -0.5),
+        headlineLarge = t.headlineLarge.at(Type.large, 41, bold, -0.5), headlineMedium = t.headlineMedium.at(Type.large, 41, bold, -0.5),
+        headlineSmall = t.headlineSmall.at(Type.title, 26, semi),
+        titleLarge = t.titleLarge.at(Type.title, 26, semi), titleMedium = t.titleMedium.at(Type.body, 22, semi), titleSmall = t.titleSmall.at(Type.small, 20, semi),
+        bodyLarge = t.bodyLarge.at(Type.body, 24), bodyMedium = t.bodyMedium.at(Type.body, 24), bodySmall = t.bodySmall.at(Type.small, 20),
+        labelLarge = t.labelLarge.at(Type.body, 22, semi), labelMedium = t.labelMedium.at(Type.caption, 16), labelSmall = t.labelSmall.at(Type.caption, 16),
     )
 }
+
+private val shapes = androidx.compose.material3.Shapes(
+    extraSmall = RoundedCornerShape(Radius.small), small = RoundedCornerShape(Radius.small), medium = RoundedCornerShape(Radius.medium),
+    large = RoundedCornerShape(Radius.large), extraLarge = RoundedCornerShape(Radius.large),
+)
 
 /** Inside Settings, titled cards fold up so the screen is a tidy list of sections. */
 val LocalCollapsibleCards = androidx.compose.runtime.staticCompositionLocalOf { false }
@@ -198,7 +187,7 @@ val LocalCollapsibleCards = androidx.compose.runtime.staticCompositionLocalOf { 
 @Composable
 fun BatbloomTheme(palette: Palette = DarkPalette, content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = if (palette.isLight) lightScheme(palette) else darkScheme(palette), typography = type) {
+        MaterialTheme(colorScheme = if (palette.isLight) lightScheme(palette) else darkScheme(palette), typography = type, shapes = shapes) {
             Surface(color = MaterialTheme.colorScheme.background, content = content)
         }
     }
@@ -214,37 +203,31 @@ fun SectionCard(
     /** One line under the title (Settings shows what's inside a folded section here). */
     subtitle: String? = null,
     subtitleColor: Color? = null,
-    /** A small white symbol on a coloured rounded square before the title, like iOS Settings rows. */
+    /** An outline icon before the title. */
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    iconColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val collapsible = title != null && LocalCollapsibleCards.current
     val open = if (collapsible) OpenSections.open[title] ?: false else true
     Card(
         modifier = modifier.fillMaxWidth().animateContentSize(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(Radius.large),
         colors = CardDefaults.cardColors(containerColor = container),
     ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null) Row(
                 Modifier.fillMaxWidth().then(if (collapsible) Modifier.clickable { OpenSections.open[title!!] = !open } else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (icon != null) {
-                    androidx.compose.foundation.layout.Box(
-                        Modifier.padding(end = 12.dp).size(30.dp).clip(RoundedCornerShape(8.dp)).background(iconColor ?: Lavender),
-                        contentAlignment = Alignment.Center,
-                    ) { androidx.compose.material3.Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-                }
+                if (icon != null) androidx.compose.material3.Icon(icon, null, tint = Muted, modifier = Modifier.padding(end = 12.dp).size(24.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    if (subtitle != null && !(collapsible && open)) Text(subtitle, color = subtitleColor ?: Muted, fontSize = 13.sp, maxLines = 1)
+                    if (subtitle != null && !(collapsible && open)) Text(subtitle, color = subtitleColor ?: Muted, fontSize = Type.small, maxLines = 1)
                 }
                 if (collapsible) {
                     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "chev")
                     androidx.compose.material3.Icon(
-                        androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown, contentDescription = if (open) "Collapse" else "Expand",
+                        Lucide.Down, contentDescription = if (open) "Collapse" else "Expand",
                         tint = Muted, modifier = Modifier.rotate(turn),
                     )
                 }
@@ -293,7 +276,7 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     ) {
         labels.forEachIndexed { i, l ->
             Text(
-                l, fontSize = 13.sp,
+                l, fontSize = Type.small,
                 color = if (i == selected) MaterialTheme.colorScheme.onSurface else Muted,
                 fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
@@ -309,38 +292,36 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 fun SubSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
-        Text(title, color = Lavender, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = Accent, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
         content()
     }
 }
 
-/** A status row: label, then "On" in teal or a small fix button. */
+/** A status row: label, then a quiet "On" or a small fix button. */
 @Composable
 fun StatusRow(label: String, ok: Boolean, fixLabel: String, onFix: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        if (ok) Text("On", color = Teal, fontWeight = FontWeight.SemiBold)
-        else androidx.compose.material3.FilledTonalButton(onFix) { Text(fixLabel, fontSize = 13.sp) }
+        if (ok) Text("On", color = Muted)
+        else androidx.compose.material3.FilledTonalButton(onFix) { Text(fixLabel, fontSize = Type.small) }
     }
 }
 
-/** Behind small plant pictures: a dark night tile in every theme, so the glow and pale petals stay visible. */
+/** Behind plant pictures: the night, in every theme, so pale petals stay visible. */
 @Composable
-fun Modifier.plantTile(): Modifier = this.background(
-    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF141A38), Color(0xFF221B3D))),
-)
+fun Modifier.plantTile(): Modifier = this.background(com.malluwayne.batbloom.plants.NightColor)
 
 /** Which titled Settings and Quit sections are open, kept while the app runs. */
 object OpenSections {
     val open = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 }
 
-/** The header of a summary card: a small symbol and the name, both in that area's colour (Health-app style). */
+/** The header of a summary card: a small icon and the name. */
 @Composable
-fun CardHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, accent: TabAccent) {
+fun CardHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Icon(icon, null, tint = accent.color(), modifier = Modifier.size(15.dp))
-        Text(title, color = accent.color(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+        androidx.compose.material3.Icon(icon, null, tint = Muted, modifier = Modifier.size(16.dp))
+        Text(title, color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -363,7 +344,7 @@ fun rememberResumeCount(): Long {
 /** The small grey arrow at the end of a row that opens something. */
 @Composable
 fun Chevron() = androidx.compose.material3.Icon(
-    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Muted, modifier = Modifier.size(22.dp),
+    Lucide.Right, null, tint = Muted, modifier = Modifier.size(22.dp),
 )
 
 /** A text link inside a card, starting flush with the card's text (a plain TextButton is indented by its padding). */
@@ -375,6 +356,6 @@ fun CardLink(onClick: () -> Unit, content: @Composable androidx.compose.foundati
 @Composable
 fun BackLink(label: String, onBack: () -> Unit) =
     androidx.compose.material3.TextButton(onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 0.dp, end = 12.dp)) {
-        androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null)
+        androidx.compose.material3.Icon(Lucide.Left, null)
         Text(label)
     }

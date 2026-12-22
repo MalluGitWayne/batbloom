@@ -2,15 +2,7 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
@@ -108,7 +100,7 @@ fun SettingsScreen(modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TextButton({ com.malluwayne.batbloom.Nav.tab.value = TabIds.HOME }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null); Text("Home")
+            Icon(Lucide.Left, null); Text("Home")
         }
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
@@ -120,7 +112,7 @@ fun SettingsScreen(modifier: Modifier) {
                     mode == m, { prefs.setTheme(m) },
                     SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
                     icon = {},
-                ) { Text(if (m == ThemeMode.Oled) "OLED" else m.label, maxLines = 1, fontSize = 13.sp) }
+                ) { Text(if (m == ThemeMode.Oled) "OLED" else m.label, maxLines = 1, fontSize = Type.small) }
             }
         }
 
@@ -132,7 +124,7 @@ fun SettingsScreen(modifier: Modifier) {
         val toFix = listOf(hasUsage, hasNotif, bgOk).count { !it }
 
         SectionCard(
-            "Focus", icon = Icons.Filled.PlayArrow, iconColor = TabAccent.Focus.color(),
+            "Focus", icon = Lucide.Timer,
             subtitle = listOfNotNull(
                 if (allowed.isEmpty()) "No allowed apps" else "${allowed.size} allowed app${if (allowed.size == 1) "" else "s"}",
                 if (dndOn) "Do Not Disturb on" else null,
@@ -147,7 +139,7 @@ fun SettingsScreen(modifier: Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Weekly summary")
-                    Text("Sundays at 7 PM: focus, doses and cravings against last week", color = Muted, fontSize = 12.sp)
+                    Text("Sundays at 7 PM: focus, doses and cravings against last week", color = Muted, fontSize = Type.caption)
                 }
                 androidx.compose.material3.Switch(weekly, { prefs.setWeekly(it); com.malluwayne.batbloom.guard.Reminders.scheduleAll(ctx) })
             }
@@ -159,7 +151,7 @@ fun SettingsScreen(modifier: Modifier) {
         }
 
         SectionCard(
-            "Tabs", icon = Icons.Filled.List, iconColor = TabAccent.Exam.color(),
+            "Tabs", icon = Lucide.Rows,
             subtitle = listOfNotNull("Exam".takeIf { examTab }, "Quit".takeIf { quitTab }, "Meds".takeIf { medsTab })
                 .joinToString(", ").ifBlank { "Only Home and Focus" },
         ) {
@@ -178,7 +170,7 @@ fun SettingsScreen(modifier: Modifier) {
         val homeOrder by prefs.homeOrder.collectAsState()
         val homeHidden by prefs.homeHidden.collectAsState()
         SectionCard(
-            "Home", icon = Icons.Filled.Home, iconColor = TabAccent.Home.color(),
+            "Home", icon = Lucide.House,
             subtitle = HomeCards.ordered(homeOrder).filter { it !in homeHidden }
                 .joinToString(", ") { id -> HomeCards.all.first { it.first == id }.second }.ifBlank { "No cards" },
         ) {
@@ -187,19 +179,19 @@ fun SettingsScreen(modifier: Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(HomeCards.all.first { it.first == id }.second, Modifier.weight(1f))
                     androidx.compose.material3.IconButton({ prefs.setHomeOrder(HomeCards.move(ids, i, -1)) }, enabled = i > 0) {
-                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowUp, "Move ${HomeCards.all.first { it.first == id }.second} up")
+                        androidx.compose.material3.Icon(Lucide.Up, "Move ${HomeCards.all.first { it.first == id }.second} up")
                     }
                     androidx.compose.material3.IconButton({ prefs.setHomeOrder(HomeCards.move(ids, i, 1)) }, enabled = i < ids.lastIndex) {
-                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, "Move ${HomeCards.all.first { it.first == id }.second} down")
+                        androidx.compose.material3.Icon(Lucide.Down, "Move ${HomeCards.all.first { it.first == id }.second} down")
                     }
                     androidx.compose.material3.Switch(id !in homeHidden, { on -> prefs.setHomeHidden(if (on) homeHidden - id else homeHidden + id) })
                 }
             }
         }
         SectionCard(
-            "Permissions", icon = Icons.Filled.Lock, iconColor = TabAccent.Awards.color(),
+            "Permissions", icon = Lucide.Lock,
             subtitle = if (toFix == 0) "All set" else "$toFix to fix",
-            subtitleColor = if (toFix == 0) null else Gold,
+            subtitleColor = if (toFix == 0) null else Late,
         ) {
             StatusRow("Usage access (leave detection)", hasUsage, "Turn on") { openSystemScreen(ctx, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             StatusRow("Notifications", hasNotif, "Allow") {
@@ -214,11 +206,11 @@ fun SettingsScreen(modifier: Modifier) {
         // About: a quiet footer instead of another card.
         Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             AppLogo(40)
-            Text("Batbloom ${com.malluwayne.batbloom.update.Updates.appVersion(ctx)}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-            Text("Data stays on this phone. Not a substitute for medical advice.", color = Muted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("Batbloom ${com.malluwayne.batbloom.update.Updates.appVersion(ctx)}", color = Muted, fontSize = Type.small, modifier = Modifier.padding(top = 6.dp))
+            Text("Data stays on this phone. Not a substitute for medical advice.", color = Muted, fontSize = Type.caption, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             TextButton({
                 openSystemScreen(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
-            }) { Text("App info", fontSize = 13.sp) }
+            }) { Text("App info", fontSize = Type.small) }
         }
     }
 
@@ -241,7 +233,7 @@ private fun DndRow(now: Long) {
                     on -> "Silences notifications during a session. Medication reminders and alarms still come."
                     else -> "Off"
                 },
-                color = Muted, fontSize = 12.sp,
+                color = Muted, fontSize = Type.caption,
             )
         }
         Switch(on && access, {
@@ -257,7 +249,7 @@ private fun TabSwitch(name: String, on: String, off: String, value: Boolean, onC
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name)
-            Text(if (value) on else off, color = Muted, fontSize = 12.sp)
+            Text(if (value) on else off, color = Muted, fontSize = Type.caption)
         }
         Switch(value, onChange)
     }
@@ -295,7 +287,7 @@ private fun AllowListDialog(allowed: Set<String>, onClose: () -> Unit) {
                     Text("Allowed apps", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                     TextButton(onClose) { Text("Done") }
                 }
-                Text("These apps can be used during a session without the plant wilting (e.g. a dictionary, your notes, a PDF reader).", color = Muted, fontSize = 13.sp)
+                Text("These apps can be used during a session without the plant wilting (e.g. a dictionary, your notes, a PDF reader).", color = Muted, fontSize = Type.small)
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search") }, singleLine = true)
                 val list = apps
                 if (list == null) Text("Loading apps…", color = Muted)

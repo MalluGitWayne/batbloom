@@ -1,7 +1,5 @@
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.core.net.toUri
 
 import android.content.Intent
@@ -85,23 +83,23 @@ fun UpdateSection() {
 
     val newer = release?.let { Updates.isNewer(it.version, current) } == true
     SectionCard(
-        "Updates", icon = Icons.Filled.Refresh, iconColor = TabAccent.Meds.color(),
+        "Updates", icon = Lucide.Refresh,
         subtitle = if (newer) "Batbloom ${release?.version} is available" else "Version $current",
-        subtitleColor = if (newer) Teal else null,
+        subtitleColor = if (newer) Accent else null,
     ) {
         LabeledRow("This version", current)
         val r = release
         when {
             state is SelfUpdate.State.Downloading -> {
-                Text("Downloading…", fontSize = 13.sp)
+                Text("Downloading…", fontSize = Type.small)
                 val p = if (state.total > 0) state.done.toFloat() / state.total else 0f
-                Meter(p, Lavender)
+                Meter(p, Accent)
                 TextButton({ SelfUpdate.cancel() }) { Text("Cancel") }
             }
-            state is SelfUpdate.State.Installing -> Text("Installing… Android may ask you to confirm.", fontSize = 13.sp)
+            state is SelfUpdate.State.Installing -> Text("Installing… Android may ask you to confirm.", fontSize = Type.small)
             r != null && Updates.isNewer(r.version, current) -> {
-                Text("Batbloom ${r.version} is available.", fontWeight = FontWeight.SemiBold, color = Teal)
-                if (r.notes.isNotBlank()) Text(r.notes.take(600), fontSize = 13.sp, color = Muted)
+                Text("Batbloom ${r.version} is available.", fontWeight = FontWeight.SemiBold, color = Accent)
+                if (r.notes.isNotBlank()) Text(r.notes.take(600), fontSize = Type.small, color = Muted)
                 if (!SelfUpdate.canInstall(ctx)) {
                     OutlinedButton({ SelfUpdate.openInstallPermission(ctx) }) { Text("Allow installing updates") }
                 } else if (r.apkUrl != null && SelfUpdate.trusted(r.apkUrl)) {
@@ -115,7 +113,7 @@ fun UpdateSection() {
                 TextButton({ runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, ("$GITHUB_URL/releases").toUri())) } }) { Text("Releases") }
             }
         }
-        (state as? SelfUpdate.State.Failed)?.let { Text(it.message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-        message?.let { Text(it, color = Muted, fontSize = 13.sp) }
+        (state as? SelfUpdate.State.Failed)?.let { Text(it.message, color = MaterialTheme.colorScheme.error, fontSize = Type.small) }
+        message?.let { Text(it, color = Muted, fontSize = Type.small) }
     }
 }

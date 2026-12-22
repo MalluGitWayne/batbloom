@@ -121,6 +121,29 @@ class ScreensTest {
         rule.onNodeWithText("${BatbloomApp.instance.prefs.minutes.value} min").assertIsDisplayed()
     }
 
+    /** Garden and adding a forgotten session moved into the Focus menu. */
+    @Test fun focusMenuOpensGardenAndAddSession() {
+        tab("Focus")
+        rule.onNodeWithContentDescription("More").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Add a session").assertIsDisplayed()
+        rule.onNodeWithText("Garden").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Awards").assertIsDisplayed()
+    }
+
+    /** The tab bar steps aside while a plant grows, Back still reaches the other tabs, and it returns afterwards. */
+    @Test fun tabBarHidesDuringSession() {
+        tab("Focus")
+        rule.onNodeWithText("Start").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Give up").assertExists()
+        rule.onNodeWithText("Exam").assertDoesNotExist()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onAllNodesWithText("Exam").onFirst().assertIsDisplayed()
+        val engine = com.malluwayne.batbloom.focus.FocusEngine
+        engine.giveUp(BatbloomApp.instance)
+        rule.waitUntil(10_000) { !engine.isActive }
+        rule.runOnUiThread { engine.dismiss() }
+    }
+
     @Test fun cravingBreathingOpensAndCloses() {
         tab("Quit")
         val quit = BatbloomApp.instance.prefs.quitDate.value

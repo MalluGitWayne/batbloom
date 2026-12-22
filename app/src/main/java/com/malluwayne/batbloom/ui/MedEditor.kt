@@ -150,7 +150,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 steps.indices.forEach { i ->
-                    Box(Modifier.size(if (i == step) 9.dp else 6.dp).background(if (i <= step) Lavender else MaterialTheme.colorScheme.outlineVariant, CircleShape))
+                    Box(Modifier.size(if (i == step) 9.dp else 6.dp).background(if (i <= step) Accent else MaterialTheme.colorScheme.outlineVariant, CircleShape))
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -203,7 +203,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
                     SectionCard {
                         LabeledRow("Type", form.label)
                         if ((strength.toDoubleOrNull() ?: 0.0) > 0) LabeledRow("Strength", "$strength $unit")
-                        Text(MedSchedule.summary(build()), color = Muted, fontSize = 13.sp)
+                        Text(MedSchedule.summary(build()), color = Muted, fontSize = Type.small)
                     }
                     OutlinedTextField(
                         stock, { stock = decimalInput(it); stockEdited = true }, Modifier.fillMaxWidth(), singleLine = true,
@@ -243,7 +243,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
 private fun DuplicateNote(m: MedEntity) {
     Text(
         "You already have ${m.name}" + MedSchedule.strengthLabel(m).let { if (it.isBlank()) "" else " ($it)" } + ". Adding it again can mean taking a double dose; edit the existing one instead if it's the same medicine.",
-        color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.error, fontSize = Type.small,
     )
 }
 
@@ -251,18 +251,18 @@ private fun DuplicateNote(m: MedEntity) {
 private fun Title(title: String, sub: String?) {
     Column {
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        sub?.let { Text(it, color = Muted, fontSize = 13.sp) }
+        sub?.let { Text(it, color = Muted, fontSize = Type.small) }
     }
 }
 
 @Composable
-private fun Label(s: String) = Text(s, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+private fun Label(s: String) = Text(s, color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
 
 @Composable
 private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    val lav = Lavender
+    val lav = Accent
     Text(
-        label, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        label, fontSize = Type.small, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .background(if (selected) lav else MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(50))
@@ -316,7 +316,7 @@ private fun ScheduleStep(
                 DayOfWeek.entries.forEach { d ->
                     val bit = 1 shl (d.value - 1)
                     val on = weekdays and bit != 0
-                    val lav = Lavender
+                    val lav = Accent
                     Box(
                         Modifier.size(40.dp).background(if (on) lav else MaterialTheme.colorScheme.surfaceContainer, CircleShape)
                             .clickable { setWeekdays(weekdays xor bit) },
@@ -327,9 +327,9 @@ private fun ScheduleStep(
         }
         Frequency.Interval -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Every", Modifier.padding(end = 8.dp))
-            TextButton({ setInterval((interval - 1).coerceAtLeast(2)) }) { Text("−", fontSize = 20.sp) }
+            TextButton({ setInterval((interval - 1).coerceAtLeast(2)) }) { Text("−", fontSize = Type.title) }
             Text("$interval days", fontWeight = FontWeight.SemiBold)
-            TextButton({ setInterval((interval + 1).coerceAtMost(60)) }) { Text("+", fontSize = 20.sp) }
+            TextButton({ setInterval((interval + 1).coerceAtMost(60)) }) { Text("+", fontSize = Type.title) }
         }
         else -> {}
     }
@@ -337,17 +337,17 @@ private fun ScheduleStep(
         Label("Usual dose")
         val q = times.firstOrNull()?.qty ?: 1.0
         QtyStepper(q, { v -> if (times.isEmpty()) times.add(MedTime(LocalTime.of(8, 0), v)) else times[0] = times[0].copy(qty = v) }, unitWord)
-        Text("No reminders. Log it from the Meds tab whenever you take it.", color = Muted, fontSize = 13.sp)
+        Text("No reminders. Log it from the Meds tab whenever you take it.", color = Muted, fontSize = Type.small)
     } else if (freq == Frequency.Taper) {
-        Text("For doses that step up or down, like a starter pack or a tapering course. Day 1 is the start date.", color = Muted, fontSize = 13.sp)
+        Text("For doses that step up or down, like a starter pack or a tapering course. Day 1 is the start date.", color = Muted, fontSize = Type.small)
         MedSchedule.phasesOverlap(phases)?.let { (a, b) ->
-            Text("Steps $a and $b share a day. Change their days so each day is in one step.", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            Text("Steps $a and $b share a day. Change their days so each day is in one step.", color = MaterialTheme.colorScheme.error, fontSize = Type.small)
         }
         phases.forEachIndexed { pi, ph ->
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Step ${pi + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (phases.size > 1) TextButton({ phases.removeAt(pi) }) { Text("Remove", color = Muted, fontSize = 13.sp) }
+                    if (phases.size > 1) TextButton({ phases.removeAt(pi) }) { Text("Remove", color = Muted, fontSize = Type.small) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Days", Modifier.weight(1f))
@@ -363,11 +363,11 @@ private fun ScheduleStep(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             tf.format(mt.time), fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).clickable { editPhaseTime = pi to ti }.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(Radius.small)).clickable { editPhaseTime = pi to ti }.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                         Spacer(Modifier.weight(1f))
                         TextButton({ phases[pi] = ph.copy(times = ph.times.toMutableList().also { it[ti] = mt.copy(qty = (mt.qty - 0.5).coerceAtLeast(0.5)) }) }) { Text("\u2212") }
-                        Text(unitWord(mt.qty), fontSize = 13.sp)
+                        Text(unitWord(mt.qty), fontSize = Type.small)
                         TextButton({ phases[pi] = ph.copy(times = ph.times.toMutableList().also { it[ti] = mt.copy(qty = mt.qty + 0.5) }) }) { Text("+") }
                         if (ph.times.size > 1) TextButton({ phases[pi] = ph.copy(times = ph.times.toMutableList().also { it.removeAt(ti) }) }) { Text("\u2715", color = Muted) }
                     }
@@ -391,12 +391,12 @@ private fun ScheduleStep(
         times.forEachIndexed { i, t ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    tf.format(t.time), fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp)).clickable { editTime = i }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    tf.format(t.time), fontWeight = FontWeight.SemiBold, fontSize = Type.body,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radius.small)).clickable { editTime = i }.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton({ times[i] = t.copy(qty = (t.qty - 0.5).coerceAtLeast(0.5)) }) { Text("−") }
-                Text(unitWord(t.qty), fontSize = 13.sp)
+                Text(unitWord(t.qty), fontSize = Type.small)
                 TextButton({ times[i] = t.copy(qty = t.qty + 0.5) }) { Text("+") }
                 if (times.size > 1) TextButton({ times.removeAt(i) }) { Text("✕", color = Muted) }
             }

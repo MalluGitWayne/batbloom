@@ -131,29 +131,29 @@ fun AchievementsScreen(modifier: Modifier) {
         // Score card
         Box(
             Modifier.fillMaxWidth().background(
-                MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp),
+                MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radius.large),
             ).padding(18.dp),
         ) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Score", color = Lavender, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Score", color = Accent, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
                         CountUpText(Badges.points(earned), "", MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black), MaterialTheme.colorScheme.onSurface, " pts")
-                        Text("${earned.size} of ${Badges.all.size} unlocked", color = Muted, fontSize = 13.sp)
+                        Text("${earned.size} of ${Badges.all.size} unlocked", color = Muted, fontSize = Type.small)
                     }
                     val top = Badges.all.filter { it.id in earned }.maxWithOrNull(compareBy<Badge> { it.tier.ordinal }.thenBy { s.earnedAt[it.id] ?: 0 })
                     if (top != null) Emblem(top, true, 92.dp, animate = true)
                 }
                 Spacer(Modifier.height(12.dp))
-                Meter(Badges.points(earned).toFloat() / Badges.maxPoints, Lavender)
+                Meter(Badges.points(earned).toFloat() / Badges.maxPoints, Accent)
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Tier.entries.forEach { t ->
                         val have = Badges.all.count { it.tier == t && it.id in earned }
                         val total = Badges.all.count { it.tier == t }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("$have/$total", color = tierText(t), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(t.label, color = Muted, fontSize = 11.sp)
+                            Text("$have/$total", color = tierText(t), fontWeight = FontWeight.Bold, fontSize = Type.body)
+                            Text(t.label, color = Muted, fontSize = Type.caption)
                         }
                     }
                 }
@@ -171,7 +171,7 @@ fun AchievementsScreen(modifier: Modifier) {
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(b.title, fontWeight = FontWeight.SemiBold)
                         val (h, t) = s.progress(b)!!
-                        Text(progressLabel(b, h, t), color = Muted, fontSize = 12.sp)
+                        Text(progressLabel(b, h, t), color = Muted, fontSize = Type.caption)
                         Meter(r, Color(b.accent), Modifier.padding(top = 4.dp))
                     }
                 }
@@ -182,7 +182,7 @@ fun AchievementsScreen(modifier: Modifier) {
             val list = Badges.all.filter { it.group == g }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(g, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text("${list.count { it.id in earned }}/${list.size}", color = Muted, fontSize = 13.sp)
+                Text("${list.count { it.id in earned }}/${list.size}", color = Muted, fontSize = Type.small)
             }
             list.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -216,14 +216,14 @@ private fun AchievementTile(b: Badge, earned: Boolean, s: AchievementState, modi
     val surface = MaterialTheme.colorScheme.surfaceVariant
     Column(
         modifier
-            .background(if (earned) tierColor(b.tier).copy(alpha = 0.10f) else surface.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .background(if (earned) tierColor(b.tier).copy(alpha = 0.10f) else surface.copy(alpha = 0.45f), RoundedCornerShape(Radius.large))
             .clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val hidden = b.secret && !earned
         Emblem(b, earned, 76.dp, if (earned) null else s.ratio(b))
         Text(
-            if (hidden) "???" else b.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 14.sp,
+            if (hidden) "???" else b.title, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 14.sp,
             color = if (earned) MaterialTheme.colorScheme.onSurface else Muted, modifier = Modifier.padding(top = 4.dp),
         )
         Text(
@@ -232,7 +232,7 @@ private fun AchievementTile(b: Badge, earned: Boolean, s: AchievementState, modi
                 hidden -> "SECRET"
                 else -> s.progress(b)?.let { (h, t) -> "$h/$t" } ?: "Locked"
             },
-            fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold,
+            fontSize = Type.caption, letterSpacing = 1.sp, fontWeight = FontWeight.Bold,
             color = if (earned) tierText(b.tier) else Muted,
         )
     }
@@ -276,7 +276,7 @@ private fun TierPill(t: Tier, earned: Boolean) {
     val c = tierText(t)
     Text(
         "${t.label.uppercase()} · ${t.points} PTS",
-        color = if (earned) c else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
+        color = if (earned) c else Muted, fontSize = Type.caption, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
         modifier = Modifier.padding(top = 6.dp).background((if (earned) c else Muted).copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }
@@ -318,14 +318,14 @@ private fun AchievementBanner(badges: List<Badge>, onDone: () -> Unit) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).alpha(shown.value)
                 .graphicsLayer { translationY = -(1f - shown.value) * 40f }
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(Radius.large))
                 .clickable { com.malluwayne.batbloom.Nav.tab.value = 1; com.malluwayne.batbloom.Nav.garden.value = 2; onDone() }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Emblem(b, true, 40.dp)
             Column(Modifier.padding(start = 12.dp, end = 6.dp)) {
-                Text(if (badges.size == 1) "Achievement" else "${badges.size} achievements", color = tierText(b.tier), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (badges.size == 1) "Achievement" else "${badges.size} achievements", color = tierText(b.tier), fontSize = Type.caption, fontWeight = FontWeight.SemiBold)
                 Text(b.title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             }
         }

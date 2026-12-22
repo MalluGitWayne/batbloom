@@ -66,23 +66,23 @@ internal fun ReminderSettingsDialog(onClose: () -> Unit) {
                         BatbloomApp.instance.appScope.launch { com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(ctx) }
                     })
                 }
-                Text("Until you log a dose it comes back every 30 minutes, for up to 3 hours. Swiping it away brings it back after the snooze time.", color = Muted, fontSize = 12.sp)
+                Text("Until you log a dose it comes back every 30 minutes, for up to 3 hours. Swiping it away brings it back after the snooze time.", color = Muted, fontSize = Type.caption)
                 val roundup by prefs.roundup.collectAsState()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Evening round-up")
-                        Text("At 9 PM, anything from today still not logged", color = Muted, fontSize = 12.sp)
+                        Text("At 9 PM, anything from today still not logged", color = Muted, fontSize = Type.caption)
                     }
                     androidx.compose.material3.Switch(roundup, { prefs.setRoundup(it); com.malluwayne.batbloom.meds.MedAlarms.scheduleRoundup(ctx) })
                 }
-                if (!com.malluwayne.batbloom.ExactAlarms.allowed(ctx)) Text("Exact alarms are off, so reminders may be a few minutes late.", color = Muted, fontSize = 12.sp)
+                if (!com.malluwayne.batbloom.ExactAlarms.allowed(ctx)) Text("Exact alarms are off, so reminders may be a few minutes late.", color = Muted, fontSize = Type.caption)
                 StepRow("Snooze (minutes)", snooze, 5, 60, 5) { prefs.setSnoozeMinutes(it) }
                 StepRow("Varenicline: skip a missed dose if the next is within (hours)", close, 1, 8, 1) { prefs.setCloseHours(it) }
                 var testSent by remember { mutableStateOf(false) }
                 TextButton({ com.malluwayne.batbloom.meds.MedAlarms.scheduleTest(ctx); testSent = true }, enabled = !testSent) {
                     Text(if (testSent) "Test coming in 1 minute" else "Send a test reminder")
                 }
-                if (testSent) Text("Lock your phone and wait. If nothing arrives, check Settings › Permissions › Battery.", color = Muted, fontSize = 12.sp)
+                if (testSent) Text("Lock your phone and wait. If nothing arrives, check Settings › Permissions › Battery.", color = Muted, fontSize = Type.caption)
             }
         },
     )
@@ -91,21 +91,21 @@ internal fun ReminderSettingsDialog(onClose: () -> Unit) {
 @Composable
 fun StepRow(label: String, value: Int, min: Int, max: Int, step: Int, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), fontSize = 14.sp)
-        TextButton({ onChange((value - step).coerceAtLeast(min)) }) { Text("−", fontSize = 18.sp) }
+        Text(label, Modifier.weight(1f), fontSize = Type.small)
+        TextButton({ onChange((value - step).coerceAtLeast(min)) }) { Text("−", fontSize = Type.title) }
         Text("$value", fontWeight = FontWeight.SemiBold)
-        TextButton({ onChange((value + step).coerceAtMost(max)) }) { Text("+", fontSize = 18.sp) }
+        TextButton({ onChange((value + step).coerceAtMost(max)) }) { Text("+", fontSize = Type.title) }
     }
 }
 
 @Composable
 internal fun Chip(label: String, primary: Boolean, onClick: () -> Unit) {
     // Chosen chips take the tab's colour (cyan on Meds).
-    val teal = Lavender
+    val teal = Accent
     Text(
         label,
         color = if (primary) MaterialTheme.colorScheme.onPrimary else Muted,
-        fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold, fontSize = Type.small,
         modifier = Modifier
             .background(if (primary) teal else Color.Transparent, RoundedCornerShape(50))
             .border(1.dp, if (primary) teal else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
@@ -119,7 +119,7 @@ internal fun MedListRow(art: @Composable () -> Unit, title: String, subtitle: St
         art()
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = if (warn) MaterialTheme.colorScheme.error else Muted, fontSize = 13.sp)
+            Text(subtitle, color = if (warn) MaterialTheme.colorScheme.error else Muted, fontSize = Type.small)
         }
         Chevron()
     }
@@ -145,9 +145,9 @@ internal fun LogAsNeededDialog(m: MedEntity, onDismiss: () -> Unit, onLog: (Doub
 @Composable
 fun QtyStepper(qty: Double, onChange: (Double) -> Unit, label: (Double) -> String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-        TextButton({ onChange((qty - 0.5).coerceAtLeast(0.5)) }) { Text("−", fontSize = 20.sp) }
+        TextButton({ onChange((qty - 0.5).coerceAtLeast(0.5)) }) { Text("−", fontSize = Type.title) }
         Text(label(qty), fontWeight = FontWeight.SemiBold, modifier = Modifier.width(110.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        TextButton({ onChange(qty + 0.5) }) { Text("+", fontSize = 20.sp) }
+        TextButton({ onChange(qty + 0.5) }) { Text("+", fontSize = Type.title) }
     }
 }
 
@@ -162,8 +162,8 @@ internal fun WeekDots(days: List<DayDoses>, today: LocalDate, modifier: Modifier
             val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
             val color = when {
                 d.due == 0 -> track
-                d.taken >= d.due -> Teal
-                d.taken > 0 -> Gold
+                d.taken >= d.due -> Accent
+                d.taken > 0 -> Late
                 d.date == today -> track
                 else -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
             }
@@ -174,7 +174,7 @@ internal fun WeekDots(days: List<DayDoses>, today: LocalDate, modifier: Modifier
                 )
                 Text(
                     d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, androidx.compose.ui.platform.LocalLocale.current.platformLocale),
-                    color = if (d.date == today) MaterialTheme.colorScheme.onSurface else Muted, fontSize = 11.sp,
+                    color = if (d.date == today) MaterialTheme.colorScheme.onSurface else Muted, fontSize = Type.caption,
                     fontWeight = if (d.date == today) FontWeight.SemiBold else FontWeight.Normal,
                 )
             }
@@ -195,7 +195,7 @@ internal fun MonthDots(month: java.time.YearMonth, today: LocalDate, onDay: ((Lo
             java.time.DayOfWeek.entries.forEach {
                 Text(
                     it.getDisplayName(java.time.format.TextStyle.NARROW, androidx.compose.ui.platform.LocalLocale.current.platformLocale),
-                    Modifier.weight(1f), color = Muted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    Modifier.weight(1f), color = Muted, fontSize = Type.caption, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
@@ -208,8 +208,8 @@ internal fun MonthDots(month: java.time.YearMonth, today: LocalDate, onDay: ((Lo
                             val s = day(d)
                             val (bg, fg) = when {
                                 s.due == 0 -> Color.Transparent to Muted
-                                s.taken >= s.due -> Teal to if (light) Color.White else Color(0xFF0B2A26)
-                                s.taken > 0 -> Gold to if (light) Color.White else Color(0xFF2E2200)
+                                s.taken >= s.due -> Accent to if (light) Color.White else Color(0xFF0B2A26)
+                                s.taken > 0 -> Late to if (light) Color.White else Color(0xFF2E2200)
                                 d == today -> track to MaterialTheme.colorScheme.onSurface
                                 else -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f) to Color.White
                             }
@@ -219,7 +219,7 @@ internal fun MonthDots(month: java.time.YearMonth, today: LocalDate, onDay: ((Lo
                                     if (d == today) Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), CircleShape) else Modifier,
                                 ),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("${d.dayOfMonth}", color = fg, fontSize = 12.sp, fontWeight = if (s.due > 0) FontWeight.SemiBold else FontWeight.Normal) }
+                            ) { Text("${d.dayOfMonth}", color = fg, fontSize = Type.caption, fontWeight = if (s.due > 0) FontWeight.SemiBold else FontWeight.Normal) }
                         }
                     }
                 }

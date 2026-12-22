@@ -2,7 +2,6 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -116,7 +115,7 @@ fun QuitScreen(modifier: Modifier) {
                         q.atTime(quitTime).atZone(zone).isAfter(now) -> "Quit day: " + since.format(q.atTime(quitTime))
                         else -> "Smoke-free since " + since.format(q.atTime(quitTime))
                     },
-                    color = Muted, fontSize = 13.sp,
+                    color = Muted, fontSize = Type.small,
                 )
             }
             TextButton({ setup = true }) { Text("Edit") }
@@ -125,14 +124,14 @@ fun QuitScreen(modifier: Modifier) {
         // Not set up yet: a gentle prompt instead of a dialog that pops up on its own.
         if (!setupDone) SectionCard(modifier = Modifier.clickable { setup = true }) {
             Text("Set up your tracker", fontWeight = FontWeight.SemiBold)
-            Text("Add how much you smoked and what a pack costs, for your savings. Tap to start.", color = Muted, fontSize = 13.sp)
+            Text("Add how much you smoked and what a pack costs, for your savings. Tap to start.", color = Muted, fontSize = Type.small)
         }
 
         val q = quit
         if (q == null) {
             SectionCard {
                 Text("Ready to quit?", style = MaterialTheme.typography.titleMedium)
-                Text("Pick your quit day, or start now. Batbloom counts your smoke-free time, the money you save and your health milestones.", color = Muted, fontSize = 13.sp)
+                Text("Pick your quit day, or start now. Batbloom counts your smoke-free time, the money you save and your health milestones.", color = Muted, fontSize = Type.small)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ prefs.quitNow() }) { Text("I've quit now") }
                     OutlinedButton({ setup = true }) { Text("Pick a day") }
@@ -149,7 +148,7 @@ fun QuitScreen(modifier: Modifier) {
             }
             if (slips.isNotEmpty()) Text(
                 "${slips.size} slip${if (slips.size == 1) "" else "s"} logged \u00B7 last ${sinceLabel(nowMs - slips.last())}. Every smoke-free day still counts.",
-                color = Muted, fontSize = 12.sp,
+                color = Muted, fontSize = Type.caption,
             )
 
             val p = QuitMath.progress(start, now, smoking.perDay, smoking.packSize, smoking.packPrice)
@@ -157,11 +156,11 @@ fun QuitScreen(modifier: Modifier) {
             if (!p.sinceQuit.isNegative) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuitTile("${p.notSmoked}", "cigarettes not smoked", Modifier.weight(1f))
-                    QuitTile(rupees(p.moneySaved), "saved", Modifier.weight(1f), Teal)
+                    QuitTile(rupees(p.moneySaved), "saved", Modifier.weight(1f), Accent)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuitTile(QuitMath.formatDuration(p.lifeRegained), "life regained", Modifier.weight(1f), Lavender)
-                    QuitTile(rupees(perYear), "saved every year", Modifier.weight(1f), Gold)
+                    QuitTile(QuitMath.formatDuration(p.lifeRegained), "life regained", Modifier.weight(1f), Accent)
+                    QuitTile(rupees(perYear), "saved every year", Modifier.weight(1f), Late)
                 }
             }
 
@@ -171,24 +170,24 @@ fun QuitScreen(modifier: Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Saving for ${treat.name}", fontWeight = FontWeight.SemiBold)
-                        Text("${rupees(p.moneySaved.coerceAtMost(treat.price))} of ${rupees(treat.price)}", color = Muted, fontSize = 13.sp)
+                        Text("${rupees(p.moneySaved.coerceAtMost(treat.price))} of ${rupees(treat.price)}", color = Muted, fontSize = Type.small)
                     }
-                    Text(if (frac >= 1f) "🎉" else "${(frac * 100).roundToInt()}%", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Teal)
+                    Text(if (frac >= 1f) "🎉" else "${(frac * 100).roundToInt()}%", fontWeight = FontWeight.Bold, fontSize = Type.title, color = Accent)
                 }
-                Meter(frac, Lavender)
+                Meter(frac, Accent)
                 val perDay = if (smoking.packSize > 0) smoking.perDay.toDouble() / smoking.packSize * smoking.packPrice else 0.0
                 Text(
                     if (frac >= 1f) "You've saved enough. Treat yourself!"
                     else if (perDay > 0) "About ${((treat.price - p.moneySaved) / perDay).roundToInt().coerceAtLeast(1)} more smoke-free days" else "",
-                    color = Muted, fontSize = 12.sp,
+                    color = Muted, fontSize = Type.caption,
                 )
             }
         }
 
         // Why I'm quitting (written in Edit)
         if (reason.isNotBlank()) SectionCard(modifier = Modifier.clickable { setup = true }) {
-            Text("Why I'm quitting", color = Lavender, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(reason, fontSize = 17.sp)
+            Text("Why I'm quitting", color = Accent, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
+            Text(reason, fontSize = Type.body)
         }
 
         // Cravings: how often, and what sets them off
@@ -206,16 +205,16 @@ fun QuitScreen(modifier: Modifier) {
                         before > 0 && week > before -> "More than last week"
                         else -> "$week this week"
                     },
-                    color = if (before > 0 && week < before) Teal else Muted, fontSize = 13.sp,
+                    color = if (before > 0 && week < before) Accent else Muted, fontSize = Type.small,
                 )
             }
             BarChart(
                 days.map { it.toFloat() }, dates.map { it.dayOfWeek.name.take(1) },
-                dates.map { DateTimeFormatter.ofPattern("EEE d MMM").format(it) }, Lavender,
+                dates.map { DateTimeFormatter.ofPattern("EEE d MMM").format(it) }, Accent,
                 format = { n -> "${n.toInt()} craving${if (n.toInt() == 1) "" else "s"}" }, height = 96.dp,
             )
             com.malluwayne.batbloom.quit.Cravings.topTrigger(cravings)?.let {
-                Text("Most often: ${it.lowercase()}", color = Muted, fontSize = 13.sp)
+                Text("Most often: ${it.lowercase()}", color = Muted, fontSize = Type.small)
             }
         }
 
@@ -225,17 +224,17 @@ fun QuitScreen(modifier: Modifier) {
             val start = (today.toEpochDay() % QuitTips.size).toInt()
             val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start) { QuitTips.size }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Tip", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("${pager.currentPage + 1}/${QuitTips.size}", color = Muted, fontSize = 12.sp)
+                Text("Tip", color = Muted, fontSize = Type.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${pager.currentPage + 1}/${QuitTips.size}", color = Muted, fontSize = Type.caption)
                 androidx.compose.material3.IconButton({ prefs.setQuitTips(false) }, Modifier.size(32.dp)) {
                     androidx.compose.material3.Icon(
-                        androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "Hide tips",
+                        Lucide.Close, contentDescription = "Hide tips",
                         tint = Muted, modifier = Modifier.size(18.dp),
                     )
                 }
             }
             androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 16.dp) { i ->
-                Text(QuitTips[i], fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
+                Text(QuitTips[i], fontSize = Type.small, modifier = Modifier.fillMaxWidth())
             }
         }
 
@@ -283,7 +282,7 @@ private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
             Modifier.fillMaxSize().background(Color(0xF0081018)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Text(phase, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(phase, color = Color.White, fontSize = Type.large, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(30.dp))
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(280.dp)) {
                 val r = size.minDimension / 2 * scale.value
@@ -292,9 +291,9 @@ private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
             }
             Spacer(Modifier.height(30.dp))
             Text(if (left > 0) "${left / 60}:${"%02d".format(left % 60)} left" else "The craving should be easing now.", color = Color(0xFFCBD2F0))
-            Text("Cravings usually pass in 3 to 5 minutes.", color = Color(0xFF8FA3C7), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("Cravings usually pass in 3 to 5 minutes.", color = Color(0xFF8FA3C7), fontSize = Type.small, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
-            Text("What set it off?", color = Color(0xFF8FA3C7), fontSize = 13.sp)
+            Text("What set it off?", color = Color(0xFF8FA3C7), fontSize = Type.small)
             androidx.compose.foundation.layout.FlowRow(
                 Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -302,7 +301,7 @@ private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
                 com.malluwayne.batbloom.quit.Cravings.triggers.forEach { t ->
                     val on = trigger == t
                     Text(
-                        t, color = if (on) Color(0xFF0B2A26) else Color(0xFFCBD2F0), fontSize = 13.sp,
+                        t, color = if (on) Color(0xFF0B2A26) else Color(0xFFCBD2F0), fontSize = Type.small,
                         modifier = Modifier.background(if (on) Color(0xFF30D158) else Color(0x22FFFFFF), RoundedCornerShape(50))
                             .clickable { trigger = if (on) "" else t }.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
@@ -317,8 +316,8 @@ private fun BreathingDialog(onClose: (Boolean, String?) -> Unit) {
 @Composable
 private fun QuitTile(value: String, label: String, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     SectionCard(modifier = modifier) {
-        Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
-        Text(label, fontSize = 12.sp, color = Muted)
+        Text(value, fontSize = Type.title, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+        Text(label, fontSize = Type.caption, color = Muted)
     }
 }
 

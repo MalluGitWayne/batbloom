@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
             ACTION_AWARDS -> { Nav.tab.value = 1; Nav.garden.value = 2 }
             ACTION_MEDS -> Nav.tab.value = 3
             ACTION_BREATHE -> { Nav.tab.value = Tab.Quit.ordinal; Nav.breathe.value = true }
+            ACTION_SETTINGS -> Nav.tab.value = Tab.Settings.ordinal
             ACTION_OPEN_FOCUS -> Nav.tab.value = Tab.Focus.ordinal
             ACTION_FMGE -> {
                 val p = BatbloomApp.instance.prefs
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_MEDS = "batbloom.MEDS"
         const val ACTION_BREATHE = "batbloom.BREATHE"
         const val ACTION_OPEN_FOCUS = "batbloom.OPEN_FOCUS"
+        const val ACTION_SETTINGS = "batbloom.SETTINGS"
         const val EXTRA_SUBJECT = "subject"
         private const val HANDLED = "batbloom.handled"
     }

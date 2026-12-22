@@ -110,6 +110,18 @@ class ReviewFixesTest {
         assertEquals(cal(), cal(ms(1, 12), ms(3, 9, 30)))
     }
 
+    @Test fun failedBackupsAreToldAboutWeekly() {
+        val b = com.malluwayne.batbloom.data.AutoBackup
+        val day = 24 * 3600_000L
+        assertTrue(b.shouldTell(0, 5 * day))
+        assertFalse(b.shouldTell(5 * day, 6 * day)) // tried again every day, said once
+        assertTrue(b.shouldTell(5 * day, 12 * day))
+        // Unfinished files never count as backups, and are the only ones swept up.
+        val ok = b.fileName(start)
+        assertEquals(listOf("$ok.tmp", "$ok.tmp.json"), b.leftovers(listOf(ok, "$ok.tmp", "$ok.tmp.json", "notes.json.tmp")))
+        assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
+    }
+
     private fun slot(h: Int, m: Int = 0, day: LocalDate = start) = 1L to "${day}T%02d:%02d".format(h, m)
 
     @Test fun logsSurviveATimeChange() {

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.malluwayne.batbloom.data.AutoBackup
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.focus.Dnd
@@ -156,6 +157,24 @@ class SystemTest {
             Dnd.restore(ctx); Dnd.setEnabled(ctx, on)
             nm.notificationPolicy = before
             shell("cmd notification disallow_dnd ${ctx.packageName}")
+        }
+    }
+
+    @Test fun aFailingAutomaticBackupIsToldAboutOnce() = runBlocking {
+        val sp = ctx.getSharedPreferences("backup", Context.MODE_PRIVATE)
+        assumeTrue("a backup folder is set here", sp.all.isEmpty())
+        try {
+            // A folder that's gone.
+            sp.edit().putBoolean("on", true).putString("tree", "content://com.android.externalstorage.documents/tree/primary%3AGone").commit()
+            assertFalse(AutoBackup.runIfDue(ctx))
+            assertTrue(shows("Backup didn't work"))
+            clear()
+            assertFalse(AutoBackup.runIfDue(ctx)) // tried again at the next start
+            Thread.sleep(300)
+            assertFalse(showing("Backup didn't work"))
+            assertTrue(AutoBackup.lastError(ctx) != null)
+        } finally {
+            sp.edit().clear().commit()
         }
     }
 

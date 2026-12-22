@@ -81,6 +81,7 @@ class Repository(private val db: AppDatabase, scope: kotlinx.coroutines.Coroutin
     // --- Doses ---
 
     suspend fun doseStatus(key: String): String? = quit.dose(key)?.status
+    suspend fun doseLoggedAt(key: String): Long? = quit.dose(key)?.actedAt
 
     /**
      * Marks a dose Taken or Skipped ([status] null clears it). Taking a dose uses tablets from the stock;

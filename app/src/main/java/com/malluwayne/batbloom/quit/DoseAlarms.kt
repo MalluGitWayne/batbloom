@@ -33,7 +33,9 @@ object DoseAlarms {
     const val ACTION_SKIP = "batbloom.DOSE_SKIP"
     const val ACTION_SNOOZE = "batbloom.DOSE_SNOOZE"
     const val ACTION_DISMISSED = "batbloom.DOSE_DISMISSED"
+    const val ACTION_UNDO = "batbloom.DOSE_UNDO"
     const val EXTRA_KEY = "key"
+    const val EXTRA_TIME = "time"
     private const val RC_NEXT = 100
     private const val NOTIF_STOCK = 20
     private const val NOTIF_BADGE = 100
@@ -214,6 +216,29 @@ object DoseAlarms {
     suspend fun mark(context: Context, slot: DoseSlot, status: String?, at: Long = System.currentTimeMillis()) =
         com.malluwayne.batbloom.meds.Meds.logLock.withLock { markLocked(context, slot, status, at) }
 
+    /** Logs a dose in one tap (a reminder or a widget), unless it's logged already, and offers to undo it. */
+    suspend fun markOnce(context: Context, slot: DoseSlot, status: String) {
+        val now = System.currentTimeMillis()
+        val done = com.malluwayne.batbloom.meds.Meds.logLock.withLock {
+            if (app(context).repo.doseStatus(slot.key) != null) false else { markLocked(context, slot, status, now); true }
+        }
+        cancelDoseNotification(context, slot.key)
+        if (!done) return
+        val undo = Intent(context, DoseReceiver::class.java).setAction(ACTION_UNDO).putExtra(EXTRA_KEY, slot.key).putExtra(EXTRA_TIME, now)
+        com.malluwayne.batbloom.meds.LoggedNote.show(context, "Varenicline ${Doses.formatMg(slot.mg)}", status, undo)
+    }
+
+    /** Takes back what one tap logged at [loggedAt]; the reminder returns if the dose is still worth taking. */
+    suspend fun undoMark(context: Context, slot: DoseSlot, loggedAt: Long) {
+        val a = app(context)
+        com.malluwayne.batbloom.meds.Meds.logLock.withLock {
+            if (a.repo.doseLoggedAt(slot.key) == loggedAt) markLocked(context, slot, null, loggedAt)
+        }
+        com.malluwayne.batbloom.meds.LoggedNote.cancel(context)
+        val due = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value)
+        if (due?.key == slot.key && a.repo.doseStatus(slot.key) == null) notifyDose(context, slot)
+    }
+
     private suspend fun markLocked(context: Context, slot: DoseSlot, status: String?, at: Long) {
         val a = app(context)
         val strength = a.prefs.tabletStrength.value
@@ -314,8 +339,9 @@ class DoseReceiver : BroadcastReceiver() {
                         DoseAlarms.checkStock(context)
                         DoseAlarms.checkBadges(context)
                     }
-                    DoseAlarms.ACTION_TAKEN -> slot?.let { DoseAlarms.mark(context, it, DoseStatus.TAKEN) }
-                    DoseAlarms.ACTION_SKIP -> slot?.let { DoseAlarms.mark(context, it, DoseStatus.SKIPPED) }
+                    DoseAlarms.ACTION_TAKEN -> slot?.let { DoseAlarms.markOnce(context, it, DoseStatus.TAKEN) }
+                    DoseAlarms.ACTION_SKIP -> slot?.let { DoseAlarms.markOnce(context, it, DoseStatus.SKIPPED) }
+                    DoseAlarms.ACTION_UNDO -> slot?.let { DoseAlarms.undoMark(context, it, intent.getLongExtra(DoseAlarms.EXTRA_TIME, 0)) }
                     DoseAlarms.ACTION_SNOOZE -> key?.let { DoseAlarms.snooze(context, it) }
                     // Swiped away: not a "no", just "later".
                     DoseAlarms.ACTION_DISMISSED -> slot?.let { if (app.repo.doseStatus(it.key) == null) DoseAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) }

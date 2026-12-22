@@ -118,10 +118,10 @@ object Meds {
     /** One log change at a time, for medications and varenicline alike. */
     val logLock = kotlinx.coroutines.sync.Mutex()
 
-    /** Logs a scheduled dose as Taken or Skipped (replacing what was logged before). */
+    /** Logs a scheduled dose as Taken or Skipped (replacing what was logged before). Returns the log entry's id. */
     suspend fun mark(context: Context, dose: MedDose, status: String, at: Long = System.currentTimeMillis()) = logLock.withLock { markLocked(context, dose, status, at) }
 
-    private suspend fun markLocked(context: Context, dose: MedDose, status: String, at: Long) {
+    private suspend fun markLocked(context: Context, dose: MedDose, status: String, at: Long): Long {
         // Also a log from before the time was edited: it moves to the dose's new time instead of being logged twice.
         val before = logsOn(context, dose.date).of(dose)
         val logId = dao(context).log(MedLogEntity(before?.id ?: 0, dose.med.id, dose.slot, status, dose.qty, at))
@@ -136,6 +136,7 @@ object Meds {
         }
         MedAlarms.clearIfDone(context, dose.at)
         changed(context)
+        return logId
     }
 
     /** After any log change: the widget shows the next dose, and achievements are checked (also from notifications). */
@@ -145,10 +146,12 @@ object Meds {
     }
 
     /** Removes a log entry (scheduled or as-needed), giving back the stock if it was taken. */
-    suspend fun undo(context: Context, logId: Long) = logLock.withLock { undoLocked(context, logId) }
+    suspend fun undo(context: Context, logId: Long, loggedAt: Long? = null) = logLock.withLock { undoLocked(context, logId, loggedAt) }
 
-    private suspend fun undoLocked(context: Context, logId: Long) {
+    /** With [loggedAt], only if the entry is still the one logged then (not changed since). */
+    private suspend fun undoLocked(context: Context, logId: Long, loggedAt: Long?) {
         val l = dao(context).logById(logId) ?: return
+        if (loggedAt != null && l.actedAt != loggedAt) return
         dao(context).deleteLog(logId)
         if (l.status == DoseStatus.TAKEN) giveBack(context, l.medId, l.id, l.quantity)
         changed(context)
@@ -188,6 +191,9 @@ object MedAlarms {
     const val ACTION_TEST = "batbloom.MED_TEST"
     const val ACTION_ROUNDUP = "batbloom.MED_ROUNDUP"
     private const val ROUNDUP_HOUR = 21
+    const val ACTION_UNDO = "batbloom.MED_UNDO"
+    const val EXTRA_LOGS = "logs"
+    const val EXTRA_TIME = "time"
     const val EXTRA_AT = "at"
     const val EXTRA_FOLLOW_UP = "followUp"
     private const val RC_NEXT = 500
@@ -316,9 +322,24 @@ object MedAlarms {
         if (Meds.openAt(context, at).isEmpty()) stopReminding(context, at)
     }
 
+    /** Logs everything open at [at] in one tap (a reminder or a widget), and offers to undo it. */
     suspend fun markAll(context: Context, at: LocalDateTime, status: String) {
-        Meds.openAt(context, at).forEach { Meds.mark(context, it, status) }
+        val now = System.currentTimeMillis()
+        val open = Meds.openAt(context, at)
+        val ids = open.map { Meds.mark(context, it, status, now) }
         stopReminding(context, at)
+        if (ids.isEmpty()) return
+        val undo = Intent(context, MedReceiver::class.java).setAction(ACTION_UNDO)
+            .putExtra(EXTRA_AT, at.toString()).putExtra(EXTRA_LOGS, ids.toLongArray()).putExtra(EXTRA_TIME, now)
+        LoggedNote.show(context, open.joinToString(", ") { it.med.name }, status, undo)
+    }
+
+    /** Takes back what one tap logged at [loggedAt]; the reminder returns if the dose is still worth taking. */
+    suspend fun undoAll(context: Context, at: LocalDateTime, logIds: LongArray, loggedAt: Long) {
+        logIds.forEach { Meds.undo(context, it, loggedAt) }
+        LoggedNote.cancel(context)
+        val now = LocalDateTime.now()
+        if (!at.isAfter(now) && !now.isAfter(at.plusHours(REMIND_FOR_HOURS))) notifyDue(context, at, followUp = false)
     }
 
     /** How long before its time a widget offers a dose's "Took" button. */
@@ -459,6 +480,9 @@ class MedReceiver : BroadcastReceiver() {
                     }
                     MedAlarms.ACTION_TAKEN -> at?.let { MedAlarms.markAll(context, it, DoseStatus.TAKEN) }
                     MedAlarms.ACTION_SKIP -> at?.let { MedAlarms.markAll(context, it, DoseStatus.SKIPPED) }
+                    MedAlarms.ACTION_UNDO -> at?.let {
+                        MedAlarms.undoAll(context, it, intent.getLongArrayExtra(MedAlarms.EXTRA_LOGS) ?: LongArray(0), intent.getLongExtra(MedAlarms.EXTRA_TIME, 0))
+                    }
                     MedAlarms.ACTION_SNOOZE -> at?.let { MedAlarms.snooze(context, it) }
                     MedAlarms.ACTION_TEST -> MedAlarms.postTest(context)
                     MedAlarms.ACTION_ROUNDUP -> { MedAlarms.postRoundup(context); MedAlarms.scheduleRoundup(context) }

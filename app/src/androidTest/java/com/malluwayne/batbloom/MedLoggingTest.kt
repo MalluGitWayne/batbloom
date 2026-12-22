@@ -83,6 +83,47 @@ class MedLoggingTest {
         assertTrue("no second reminder", !showing("medications") && !showing("Test med"))
     }
 
+    @Test fun oneTapLoggingCanBeUndone() = runBlocking {
+        add(times = "00:00*2")
+        MedAlarms.markAll(ctx, dose().at, DoseStatus.TAKEN)
+        assertEquals(8.0, med().stock, 0.0)
+        waitUntil { showing("Test med logged as taken") }
+        tapUndo("Test med logged as taken")
+        waitUntil { runBlocking { Meds.openAt(ctx, dose().at).size == 1 && med().stock == 10.0 } }
+        waitUntil { !showing("logged as taken") }
+
+        // Changed in the app since: an old Undo leaves it alone.
+        MedAlarms.markAll(ctx, dose().at, DoseStatus.SKIPPED)
+        waitUntil { showing("Test med logged as skipped") }
+        Meds.mark(ctx, dose(), DoseStatus.TAKEN)
+        tapUndo("Test med logged as skipped")
+        waitUntil { !showing("logged as skipped") }
+        assertEquals(8.0, med().stock, 0.0)
+    }
+
+    @Test fun oneTapLoggingOfTheCourseCanBeUndone() = runBlocking {
+        val course = app.prefs.schedule.value
+        val left = app.prefs.tabletsLeft.value
+        val slot = DoseSlot(LocalDate.of(2020, 1, 1), true, 0.5, 1)
+        try {
+            app.prefs.setSchedule(course.copy(start = slot.date, on = true)); app.prefs.setTabletsLeft(20.0)
+            DoseAlarms.markOnce(ctx, slot, DoseStatus.TAKEN)
+            val after = app.prefs.tabletsLeft.value
+            assertTrue(after < 20.0)
+            DoseAlarms.markOnce(ctx, slot, DoseStatus.SKIPPED) // a leftover button: already logged, so ignored
+            assertEquals(DoseStatus.TAKEN, app.repo.doseStatus(slot.key))
+            waitUntil { showing("Varenicline 0.5 mg logged as taken") }
+            tapUndo("Varenicline 0.5 mg logged as taken")
+            waitUntil { runBlocking { app.repo.doseStatus(slot.key) == null } && app.prefs.tabletsLeft.value == 20.0 }
+        } finally {
+            DoseAlarms.mark(ctx, slot, null)
+            app.prefs.setSchedule(course); app.prefs.setTabletsLeft(left)
+        }
+    }
+
+    private fun tapUndo(title: String) = ctx.getSystemService(NotificationManager::class.java).activeNotifications
+        .first { title in (it.notification.extras.getCharSequence("android.title") ?: "") }.notification.actions.single().actionIntent.send()
+
     // --- Bugs found and fixed in the December 2026 review ---
 
     @Test fun savingAnOpenEditorKeepsADoseLoggedMeanwhile() = runBlocking {

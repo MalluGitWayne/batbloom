@@ -271,12 +271,21 @@ object MedAlarms {
         stopReminding(context, at)
     }
 
+    /** How long before its time a widget offers a dose's "Took" button. */
+    private const val WIDGET_EARLY_MIN = 60L
+
     /** The next dose for a widget: its button label, the tap that logs it, its name and its time. */
-    data class WidgetDose(val label: String, val intent: PendingIntent, val name: String, val at: LocalDateTime)
+    data class WidgetDose(val label: String, val intent: PendingIntent, val name: String, val at: LocalDateTime) {
+        /**
+         * Whether to show the button yet. Without this, tapping it for the morning dose would leave the evening one's
+         * button in the same place, and a second tap would log a dose nobody took.
+         */
+        fun ready(now: LocalDateTime = LocalDateTime.now()): Boolean = !now.isBefore(at.minusMinutes(WIDGET_EARLY_MIN))
+    }
 
     /**
-     * The widget's dose button: today's earliest unlogged dose, varenicline or any medication, whatever the time.
-     * For medications one tap logs everything open at that time.
+     * Today's earliest unlogged dose for the widgets, varenicline or any medication, however far off (its button only
+     * shows once it's [WidgetDose.ready]). For medications one tap logs everything open at that time.
      */
     suspend fun widgetDose(context: Context): WidgetDose? {
         val a = app(context)

@@ -106,7 +106,7 @@ class MedLoggingTest {
         assertEquals(80.0, med().stock, 0.0)
     }
 
-    @Ignore("Known bug, not fixed yet") @Test fun widgetDoesNotOfferADoseHoursEarly() = runBlocking {
+    @Test fun widgetDoesNotOfferADoseHoursEarly() = runBlocking {
         val later = LocalTime.now().plusHours(3).withSecond(0).withNano(0)
         assumeTrue("too late in the day", LocalTime.now().hour in 1..19)
         val course = app.prefs.schedule.value
@@ -115,7 +115,9 @@ class MedLoggingTest {
             add(times = "00:00*1;$later*1")
             MedAlarms.markAll(ctx, today.atStartOfDay(), DoseStatus.TAKEN) // first tap
             val next = MedAlarms.widgetDose(ctx)
-            assertTrue("button now logs ${next?.name} due ${next?.at}", next == null || !next.at.isAfter(LocalDateTime.now().plusHours(1)))
+            assertTrue("the next dose is still shown", next != null)
+            assertTrue("button now logs ${next!!.name} due ${next.at}", !next.ready())
+            assertTrue("no button an hour before", next.ready(next.at.minusMinutes(60)))
         } finally {
             app.prefs.setSchedule(course)
         }

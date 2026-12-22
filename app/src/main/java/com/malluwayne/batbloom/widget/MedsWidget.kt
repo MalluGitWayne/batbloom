@@ -49,7 +49,7 @@ class MedsWidget : AppWidgetProvider() {
                     val late = now.isAfter(dose.at.plusMinutes(60))
                     v.setTextViewText(R.id.m_title, (if (late) "Late · " else "Next · ") + day + timeFmt.format(dose.at))
                     v.setTextViewText(R.id.m_name, dose.name)
-                    v.setViewVisibility(R.id.m_took, View.VISIBLE)
+                    v.setViewVisibility(R.id.m_took, if (dose.ready(now)) View.VISIBLE else View.GONE)
                     v.setOnClickPendingIntent(R.id.m_took, dose.intent)
                 } else {
                     v.setTextViewText(R.id.m_title, "Medications")

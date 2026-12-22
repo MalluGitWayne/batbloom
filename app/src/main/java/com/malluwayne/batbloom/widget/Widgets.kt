@@ -179,7 +179,7 @@ class BloomWidget : AppWidgetProvider() {
                 // Today's bloom: a sapling to start with, in full flower when the daily goal is met.
                 else -> prefs.selectedPlant.value to (0.62f + 0.38f * if (goal > 0) (s.todayMinutes.toFloat() / goal).coerceIn(0f, 1f) else 0f)
             }
-            val doseDue = com.malluwayne.batbloom.meds.MedAlarms.widgetDose(context)
+            val doseDue = com.malluwayne.batbloom.meds.MedAlarms.widgetDose(context)?.takeIf { it.ready() }
             val doseCount = if (prefs.medsTab.value) com.malluwayne.batbloom.meds.MedAlarms.todayCounts(context) else null
             val garden = all.take(6).map { it.plantId to (it.status != com.malluwayne.batbloom.data.Status.DONE) }
             val allStats = Stats.compute(all, today, zone)

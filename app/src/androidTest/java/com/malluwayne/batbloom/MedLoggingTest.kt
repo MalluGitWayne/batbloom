@@ -152,11 +152,12 @@ class MedLoggingTest {
     }
 
     @Test fun changingTheTimeKeepsTodaysDoseLogged() = runBlocking {
+        val before = MedAlarms.todayCounts(ctx) // whatever else is on this phone
         add(times = "00:00*1")
         Meds.mark(ctx, dose(), DoseStatus.TAKEN)
         Meds.save(ctx, med().copy(times = "00:05*1")) // moved by five minutes
         assertEquals("today's dose is asked for again", emptyList<MedDose>(), Meds.openAt(ctx, today.atTime(0, 5)))
-        assertEquals(1 to 1, MedAlarms.todayCounts(ctx).let { (t, d) -> val c = app.prefs.schedule.value.slotsOn(today).size; t to d - c })
+        assertEquals(1 to 1, MedAlarms.todayCounts(ctx).let { (t, d) -> t - before.first to d - before.second })
         // Logged again at its new time: still one log, and one tablet used.
         Meds.mark(ctx, dose(), DoseStatus.TAKEN)
         assertEquals(1, app.db.meds().slotLogs(today.toString(), today.plusDays(1).toString()).count { it.medId == id })

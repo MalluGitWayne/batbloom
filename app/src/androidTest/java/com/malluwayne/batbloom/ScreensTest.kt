@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollAction
 import org.junit.Before
@@ -64,7 +65,7 @@ class ScreensTest {
     }
 
     @Test fun everyTabOpens() {
-        tab("Focus"); rule.onNodeWithText("Start").assertIsDisplayed()
+        tab("Focus"); rule.onNodeWithText("Start").performScrollTo().assertIsDisplayed() // below the fold on a small phone
         tab("Exam"); rule.onNodeWithText("FMGE preparation").assertIsDisplayed()
         tab("Quit"); rule.onAllNodesWithText("Quit").onFirst().assertIsDisplayed()
         tab("Meds"); rule.onNodeWithText("Medications").assertIsDisplayed()

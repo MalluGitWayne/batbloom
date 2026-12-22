@@ -80,7 +80,7 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
             )
             when {
                 open && onTime -> androidx.compose.material3.FilledTonalButton({ onTake(group.filter { it.open }) }) { Text(if (group.count { it.open } > 1) "Take all" else "Take") }
-                open -> TextButton(onLog) { Text(if (group.size > 1) "Log all" else "Log") }
+                open -> TextButton(onLog) { Text(if (group.count { it.open } > 1) "Log all" else "Log") }
                 else -> TextButton(onLog) { Text(if (allTaken) "All taken" else "Edit", color = Muted, fontWeight = FontWeight.Normal) }
             }
         }

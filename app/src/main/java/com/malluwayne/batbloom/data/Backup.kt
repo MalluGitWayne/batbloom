@@ -54,28 +54,70 @@ object Backup {
         return BackupData(d.sessions(), d.unlocks(), d.allowed(), d.doses(), d.badges(), prefs, d.meds(), d.medLogs())
     }
 
-    /** Replaces all data with the backup's. Settings are written too; the app restarts to load them. */
+    /**
+     * Replaces all data with the backup's. Settings are written too; the app restarts to load them.
+     * What was there before is kept in [undoFile]. If anything fails, everything stays as it was.
+     */
     suspend fun restore(context: Context, db: AppDatabase, b: BackupData) {
+        checkSettings(context, b.prefs)
+        val keep = java.io.File(context.filesDir, "before-restore.tmp")
+        keep.writeText(toJson(collect(context, db)))
+        val sp = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        val before = sp.all.toMap()
+        try {
+            replaceAll(context, db, b)
+        } catch (e: Throwable) {
+            writeSettings(sp, before)
+            keep.delete()
+            throw e
+        }
+        keep.copyTo(undoFile(context), overwrite = true)
+        keep.delete()
+    }
+
+    /** The data as it was before the last restore. Restoring it undoes that restore. */
+    fun undoFile(context: Context) = java.io.File(context.filesDir, "before-restore.json")
+
+    /** Settings the app can't read would stop it from opening: tried on a spare file before anything is replaced. */
+    private fun checkSettings(context: Context, prefs: Map<String, Any?>) {
+        val spare = object : android.content.ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("restore_check", mode)
+        }
+        val sp = spare.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        try {
+            writeSettings(sp, prefs)
+            Prefs(spare)
+        } catch (_: Exception) {
+            throw BadBackup(DAMAGED)
+        } finally {
+            sp.edit(commit = true) { clear() }
+        }
+    }
+
+    // commit = true: written before the app restarts to load them.
+    private fun writeSettings(sp: android.content.SharedPreferences, prefs: Map<String, Any?>) = sp.edit(commit = true) {
+        clear()
+        prefs.filterKeys { it != DND_KEY }.forEach { (k, v) ->
+            when (v) {
+                is Boolean -> putBoolean(k, v)
+                is Int -> putInt(k, v)
+                is Long -> putLong(k, v)
+                is Float -> putFloat(k, v)
+                is String -> putString(k, v)
+                is Set<*> -> putStringSet(k, v.filterIsInstance<String>().toSet())
+            }
+        }
+    }
+
+    private suspend fun replaceAll(context: Context, db: AppDatabase, b: BackupData) {
         db.withTransaction {
             db.clearAllTables()
             val d = db.backup()
             d.putSessions(b.sessions); d.putUnlocks(b.unlocks); d.putAllowed(b.allowed)
             d.putDoses(b.doses); d.putBadges(b.badges)
             d.putMeds(b.meds); d.putMedLogs(b.medLogs)
-        }
-        // commit = true: written before the app restarts to load them.
-        context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).edit(commit = true) {
-            clear()
-            b.prefs.filterKeys { it != DND_KEY }.forEach { (k, v) ->
-                when (v) {
-                    is Boolean -> putBoolean(k, v)
-                    is Int -> putInt(k, v)
-                    is Long -> putLong(k, v)
-                    is Float -> putFloat(k, v)
-                    is String -> putString(k, v)
-                    is Set<*> -> putStringSet(k, v.filterIsInstance<String>().toSet())
-                }
-            }
+            // Inside the transaction: if the settings can't be written, the data goes back too.
+            writeSettings(context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE), b.prefs)
         }
         (b.prefs[DND_KEY] as? Boolean)?.let { com.malluwayne.batbloom.focus.Dnd.setEnabled(context, it) }
         com.malluwayne.batbloom.meds.StockShort.clear(context)
@@ -139,7 +181,17 @@ object Backup {
 
     class BadBackup(msg: String) : Exception(msg)
 
-    fun fromJson(text: String): BackupData {
+    private const val DAMAGED = "This backup file is damaged, so it can't be restored. Nothing was changed. Try an older one."
+
+    fun fromJson(text: String): BackupData = try {
+        read(text)
+    } catch (e: BadBackup) {
+        throw e
+    } catch (_: Exception) {
+        throw BadBackup(DAMAGED)
+    }
+
+    private fun read(text: String): BackupData {
         val j = runCatching { JSONObject(text) }.getOrElse { throw BadBackup("This isn't a Batbloom backup file.") }
         if (j.optString("app") != "batbloom") throw BadBackup("This isn't a Batbloom backup file.")
         if (j.optInt("format") > FORMAT) throw BadBackup("This backup is from a newer Batbloom. Update the app first.")
@@ -176,7 +228,7 @@ object Backup {
             },
             badges = arr("badges").map { BadgeEntity(it.getString("id"), it.getLong("earnedAt")) },
             prefs = prefs,
-            meds = arr("meds").map { medFromJson(it) },
+            meds = arr("meds").map { o -> medFromJson(o).also { m -> java.time.LocalDate.parse(m.startDate); m.endDate?.let { java.time.LocalDate.parse(it) } } },
             medLogs = arr("medLogs").map {
                 MedLogEntity(it.getLong("id"), it.getLong("medId"), it.str("slot"), it.getString("status"), it.getDouble("quantity"), it.getLong("actedAt"))
             },

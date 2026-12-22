@@ -61,7 +61,7 @@ class QuestionSet {
 internal fun QuestionsSheet(f: QuestionSet, today: LocalDate, practice: List<MockTest>, onClose: () -> Unit, add: (Int, LocalDate) -> Int) {
     val prefs = BatbloomApp.instance.prefs
     var pick by remember { mutableStateOf(false) }
-    Sheet("Log questions", onClose, if (f.takeAway) "Take away" else "Add", onDone = {
+    Sheet("Log questions", onClose, "Save", onDone = {
         f.checked = true
         val ok = f.countError == null && f.rightError == null
         if (ok) {

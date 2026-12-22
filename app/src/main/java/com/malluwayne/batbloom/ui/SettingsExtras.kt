@@ -53,28 +53,36 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
     val app = BatbloomApp.instance
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) } // what is being done now; one thing at a time
+    fun work(what: String, block: suspend () -> Unit) {
+        if (busy != null) return
+        busy = what; message = null
+        scope.launch { try { block() } finally { busy = null } }
+    }
+    val undoAt = remember { Backup.undoFile(ctx).lastModified() }
     var pendingRestore by remember { mutableStateOf<com.malluwayne.batbloom.data.BackupData?>(null) }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            message = runCatching {
+        work("Saving…") {
+            runCatching {
                 withContext(Dispatchers.IO) {
                     val json = Backup.toJson(Backup.collect(ctx, app.db))
                     ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
                 }
-                "Backup saved."
-            }.getOrElse { "Couldn't save the backup: ${it.message}" }
+            }.onSuccess { Notice.show("Backup saved") }.onFailure { message = "The backup couldn't be saved there. Try another folder." }
         }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
+        work("Opening…") {
             runCatching {
                 withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { Backup.fromJson(it.readBytes().decodeToString()) } }
-            }.onSuccess { pendingRestore = it }.onFailure { message = it.message ?: "Couldn't read that file." }
+            }.onSuccess { pendingRestore = it }.onFailure { message = (it as? Backup.BadBackup)?.message ?: "That file couldn't be opened." }
         }
     }
+
+    var undoing by remember { mutableStateOf(false) }
 
     // Automatic weekly backup
     val auto = com.malluwayne.batbloom.data.AutoBackup
@@ -88,21 +96,21 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
         autoOn = true
         folderName = auto.folderName(ctx)
         Reminders.scheduleAll(ctx)
-        scope.launch {
+        work("Backing up…") {
             withContext(Dispatchers.IO) { auto.runNow(ctx) }
             last = auto.lastMs(ctx); autoError = auto.lastError(ctx)
         }
     }
 
     val runNow: () -> Unit = {
-        scope.launch {
-            withContext(Dispatchers.IO) { auto.runNow(ctx) }
+        work("Backing up…") {
+            if (withContext(Dispatchers.IO) { auto.runNow(ctx) }) Notice.show("Backed up")
             last = auto.lastMs(ctx); autoError = auto.lastError(ctx)
         }
     }
     // Share, then Drive (or mail, a chat): Android can't hand Drive over as a folder for the weekly backup.
     val share: () -> Unit = {
-        scope.launch {
+        work("Getting it ready…") {
             runCatching {
                 val file = withContext(Dispatchers.IO) {
                     val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
@@ -114,7 +122,7 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
                         .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                     "Save the backup to…",
                 ))
-            }.onFailure { message = "Couldn't share the backup: ${it.message}" }
+            }.onFailure { message = "The backup couldn't be shared. Try Save to a file." }
         }
     }
 
@@ -137,48 +145,66 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
                 RowLine()
                 ValueRow("Folder", folderName ?: "Choose") { pickFolder.launch(null) }
                 RowLine()
-                ActionRow("Back up now", onClick = runNow)
+                ActionRow("Back up now", busy == null, runNow)
             }
         }
         autoError?.takeIf { autoOn }?.let { Note(it, MaterialTheme.colorScheme.error) }
         SectionTitle("Your own copy")
         Group {
-            ActionRow("Save to a file") { save.launch("batbloom-backup-${LocalDate.now()}.json") }
+            ActionRow("Save to a file", busy == null) { save.launch("batbloom-backup-${LocalDate.now()}.json") }
             RowLine()
-            ActionRow("Share", onClick = share)
+            ActionRow("Share", busy == null, share)
             RowLine()
-            ActionRow("Restore from a file") { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+            ActionRow("Restore from a file", busy == null) { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+            if (undoAt > 0) {
+                RowLine()
+                ActionRow("Undo the last restore", busy == null) {
+                    work("Opening…") {
+                        runCatching { withContext(Dispatchers.IO) { Backup.fromJson(Backup.undoFile(ctx).readText()) } }
+                            .onSuccess { undoing = true; pendingRestore = it }.onFailure { message = "The earlier data couldn't be opened." }
+                    }
+                }
+            }
         }
         Note("To keep a copy in Google Drive, tap Share and pick Drive.")
-        message?.let { Note(it, MaterialTheme.colorScheme.onSurface) }
+        (busy ?: message)?.let { Note(it, if (busy == null) MaterialTheme.colorScheme.error else Muted) }
     }
 
     pendingRestore?.let { b ->
         AlertDialog(
-            onDismissRequest = { pendingRestore = null },
-            title = { Text("Restore this backup?") },
-            text = { Text("It has ${b.sessions.size} sessions and ${b.doses.size} dose entries. Everything in Batbloom now will be replaced. Batbloom restarts afterwards.") },
+            onDismissRequest = { pendingRestore = null; undoing = false },
+            title = { Text(if (undoing) "Undo the last restore?" else "Restore this backup?") },
+            text = {
+                val at = remember { DateTimeFormatter.ofPattern("d MMM, h:mm a").format(java.time.Instant.ofEpochMilli(undoAt).atZone(java.time.ZoneId.systemDefault())) }
+                Text(
+                    (if (undoing) "Batbloom goes back to how it was on $at, before the restore. " else "") +
+                        "It has ${plural(b.sessions.size, "session")}, ${plural(b.meds.size, "medication")} and ${plural(b.doses.size + b.medLogs.size, "dose entry", "dose entries")}. " +
+                        "It replaces everything in Batbloom now, then Batbloom restarts. You can undo this here afterwards.",
+                )
+            },
             confirmButton = {
                 TextButton({
-                    pendingRestore = null
+                    pendingRestore = null; undoing = false
                     // The session in progress lives outside the database and would be written into the restored data
                     // under an id that may belong to another session there.
                     if (com.malluwayne.batbloom.focus.FocusEngine.isActive || com.malluwayne.batbloom.focus.LiveSessions.load(ctx) != null) {
                         message = "A focus session is running. Finish or give it up first, then restore."
                         return@TextButton
                     }
-                    scope.launch {
+                    work("Restoring…") {
                         // A file that can't be loaded leaves the data as it was (the database part is one transaction).
                         runCatching { withContext(Dispatchers.IO) { Backup.restore(ctx, app.db, b) } }
                             .onSuccess { restartApp(ctx) }
-                            .onFailure { message = "Couldn't restore this backup: ${it.message ?: "unreadable data"}" }
+                            .onFailure { message = (it as? Backup.BadBackup)?.message ?: "This backup couldn't be restored. Nothing was changed." }
                     }
                 }) { Text("Replace and restart") }
             },
-            dismissButton = { TextButton({ pendingRestore = null }) { Text("Cancel") } },
+            dismissButton = { TextButton({ pendingRestore = null; undoing = false }) { Text("Cancel") } },
         )
     }
 }
+
+private fun plural(n: Int, one: String, many: String = one + "s") = "$n ${if (n == 1) one else many}"
 
 private fun restartApp(ctx: android.content.Context) {
     val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

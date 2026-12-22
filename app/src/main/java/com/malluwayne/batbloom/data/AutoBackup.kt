@@ -165,7 +165,7 @@ object AutoBackup {
             true
         }.getOrElse {
             if (it is CancellationException) throw it // the app was closed meanwhile: tried again next time, not a failure
-            prefs(c).edit { putString("error", it.message ?: "Backup failed") }
+            prefs(c).edit { putString("error", "The last backup couldn't be saved to this folder. Tap Folder to choose it again.") }
             false
         }
     }

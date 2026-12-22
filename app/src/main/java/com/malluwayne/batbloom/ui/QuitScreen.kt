@@ -3,7 +3,6 @@
 package com.malluwayne.batbloom.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -248,8 +247,8 @@ private fun QuitEditPage(modifier: Modifier, onBack: () -> Unit) {
     val quit by prefs.quitDate.collectAsState()
     val quitTime by prefs.quitTime.collectAsState()
     val tips by prefs.quitTips.collectAsState()
-    val smoking = prefs.smoking.value
-    val treat = prefs.treat.value
+    val smoking = remember { prefs.smoking.value }
+    val treat = remember { prefs.treat.value }
     var perDay by rememberSaveable { mutableStateOf(smoking.perDay.toString()) }
     var pack by rememberSaveable { mutableStateOf(smoking.packSize.toString()) }
     var price by rememberSaveable { mutableStateOf(plainAmount(smoking.packPrice)) }

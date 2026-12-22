@@ -91,6 +91,7 @@ class Prefs(context: Context) {
     fun addSlip(at: Long) {
         val l = (_slips.value + at).sorted()
         sp.edit { putStringSet("slips", l.map { it.toString() }.toSet()) }; _slips.value = l
+        runCatching { com.malluwayne.batbloom.widget.BloomWidget.refresh(com.malluwayne.batbloom.BatbloomApp.instance) }
     }
 
     /** Whether the Exam tab shows. Off also pauses the daily study reminder. */

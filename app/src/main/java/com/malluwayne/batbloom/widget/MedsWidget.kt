@@ -29,12 +29,21 @@ class MedsWidget : AppWidgetProvider() {
     companion object {
         private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
 
+        /** What to say when no dose is left to offer today. [missed]: names of doses that passed without a log. */
+        internal fun restText(taken: Int, due: Int, missed: List<String>): String = when {
+            due == 0 -> "Nothing due today"
+            taken >= due -> "All taken ✓"
+            missed.isNotEmpty() -> "Not logged: ${missed.joinToString(", ")}"
+            else -> "All logged"
+        }
+
         fun update(context: Context) = (context.applicationContext as BatbloomApp).appScope.launch {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, MedsWidget::class.java))
             if (ids.isEmpty()) return@launch
             val dose = MedAlarms.widgetDose(context)
             val (taken, due) = MedAlarms.todayCounts(context)
+            val missed = if (dose == null) MedAlarms.unloggedToday(context) else emptyList()
             val look = WidgetLook.current(context)
             val now = LocalDateTime.now()
             for (id in ids) {
@@ -53,7 +62,7 @@ class MedsWidget : AppWidgetProvider() {
                     v.setOnClickPendingIntent(R.id.m_took, dose.intent)
                 } else {
                     v.setTextViewText(R.id.m_title, "Medications")
-                    v.setTextViewText(R.id.m_name, if (due > 0) "All taken ✓" else "Nothing due today")
+                    v.setTextViewText(R.id.m_name, restText(taken, due, missed))
                     v.setViewVisibility(R.id.m_took, View.GONE)
                 }
                 v.setTextViewText(R.id.m_count, if (due > 0) "$taken of $due taken today" else "")

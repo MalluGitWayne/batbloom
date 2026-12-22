@@ -11,6 +11,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -226,7 +228,8 @@ private fun AppRoot() {
             }
         },
     ) { pad ->
-        val m = Modifier.padding(pad)
+        // The keyboard covers the tab bar, so only what sticks out above it is added.
+        val m = Modifier.padding(pad).consumeWindowInsets(pad).imePadding()
         androidx.compose.animation.Crossfade(tab.coerceIn(0, Tab.entries.size - 1), animationSpec = androidx.compose.animation.core.tween(260), label = "tab") { t ->
             val shown = Tab.entries[t]
             com.malluwayne.batbloom.ui.TabTheme(shown.accent) {

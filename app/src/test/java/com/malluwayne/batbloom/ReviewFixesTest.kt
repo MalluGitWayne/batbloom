@@ -84,6 +84,32 @@ class ReviewFixesTest {
         assertEquals(0 to 1, MedHistory.adherence(listOf(m), noCourse, entries, start, today.atTime(13, 0), zone))
     }
 
+    @Test fun widgetOnlySaysAllTakenWhenTheyWere() {
+        fun t(taken: Int, due: Int, vararg missed: String) = com.malluwayne.batbloom.widget.MedsWidget.restText(taken, due, missed.toList())
+        assertEquals("All taken ✓", t(2, 2))
+        assertEquals("All logged", t(1, 2)) // one skipped
+        assertEquals("Not logged: Varenicline", t(1, 2, "Varenicline")) // too late to take, never logged
+        assertEquals("Nothing due today", t(0, 0))
+    }
+
+    @Test fun aSlipShowsOnTheSmokeFreeCalendar() {
+        val quit = LocalDate.of(2026, 11, 3)
+        val today = LocalDate.of(2026, 11, 10)
+        fun ms(day: Int, h: Int, s: Int = 0) = LocalDate.of(2026, 11, day).atTime(h, 0, s).atZone(zone).toInstant().toEpochMilli()
+        fun cal(vararg slips: Long) = com.malluwayne.batbloom.widget.Calendars
+            .smokeFree(quit, today, zone, 10, 20, 340.0, quit.atTime(9, 0).atZone(zone), slips.toList())
+        assertEquals((3..10).toSet(), cal().level.keys)
+        assertEquals(listOf("8", "8"), cal().figures.take(2).map { it.first })
+        // Two slips on the 7th: one day ringed, and three clean days since.
+        val c = cal(ms(7, 15), ms(7, 20))
+        assertEquals(setOf(7), c.slips)
+        assertEquals((3..10).toSet() - 7, c.level.keys)
+        assertEquals(listOf("7", "3"), c.figures.take(2).map { it.first })
+        assertEquals("0", cal(ms(10, 8)).figures[1].first) // slipped today
+        // Before quitting, or the one "Restart from now" logs in the minute the new quit time starts: not counted.
+        assertEquals(cal(), cal(ms(1, 12), ms(3, 9, 30)))
+    }
+
     private fun slot(h: Int, m: Int = 0, day: LocalDate = start) = 1L to "${day}T%02d:%02d".format(h, m)
 
     @Test fun logsSurviveATimeChange() {

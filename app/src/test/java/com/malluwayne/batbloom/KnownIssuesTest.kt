@@ -3,6 +3,7 @@ package com.malluwayne.batbloom
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.data.MedLogEntity
+import com.malluwayne.batbloom.meds.LoggedSlots
 import com.malluwayne.batbloom.meds.MedHistory
 import com.malluwayne.batbloom.meds.MedSchedule
 import com.malluwayne.batbloom.quit.DoseSchedule
@@ -46,12 +47,31 @@ class KnownIssuesTest {
         assertEquals(start.plusDays(5), MedSchedule.runsOutOn(m, start))
     }
 
-    @Ignore("Known bug, not fixed yet") @Test fun anEarlyDoseDoesNotHideAMissedOne() {
+    @Test fun anEarlyDoseDoesNotHideAMissedOne() {
         // Yesterday's dose was missed; today's 8 PM dose was taken early, at noon. At 1 PM: one due, none of it taken.
         val today = start.plusDays(1)
         val m = med("Daily", times = "20:00*1")
         val entries = MedHistory.entries(listOf(m), listOf(taken(today, 12, 20)), emptyList(), noCourse, zone)
         assertEquals(0 to 1, MedHistory.adherence(listOf(m), noCourse, entries, start, today.atTime(13, 0), zone))
+    }
+
+    private fun slot(h: Int, m: Int = 0, day: LocalDate = start) = 1L to "${day}T%02d:%02d".format(h, m)
+
+    @Test fun logsSurviveATimeChange() {
+        fun match(times: String, vararg logged: Pair<Long, String>) = MedSchedule.dosesOn(listOf(med("Daily", times)), start)
+            .associate { it.time.toString() to LoggedSlots(logged.toList()).of(it)?.takeLast(5) }
+        // Moved by half an hour: the old log still counts. Other medications' logs and other days' never do.
+        assertEquals(mapOf("08:30" to "08:00"), match("08:30*1", slot(8)))
+        assertEquals(mapOf("08:30" to null), match("08:30*1", 2L to slot(8).second, slot(8, day = start.plusDays(1))))
+        // Both times moved, only the evening one logged: it stands for the evening dose, not the missed morning one.
+        assertEquals(mapOf("09:00" to null, "21:00" to "20:00"), match("09:00*1;21:00*1", slot(20)))
+        assertEquals(mapOf("09:00" to "08:00", "21:00" to "20:00"), match("09:00*1;21:00*1", slot(20), slot(8)))
+        // A dose added beside the logged one is still open; a removed dose's log is spare.
+        assertEquals(mapOf("08:00" to "08:00", "20:00" to null), match("08:00*1;20:00*1", slot(8)))
+        assertEquals(mapOf("08:00" to "08:00"), match("08:00*1", slot(8), slot(20)))
+        // A streak isn't lost by editing the time.
+        val days = (0L..4L).map { start.plusDays(it) }
+        assertEquals(5, com.malluwayne.batbloom.quit.Badges.bestMedStreak(listOf(med("Daily", "09:00*1")), days.map { slot(8, day = it) }.toSet(), days.last(), start))
     }
 
     @Ignore("Known bug, not fixed yet") @Test fun aMedicationStartingInThreeMonthsHasANextTime() {

@@ -118,10 +118,10 @@ fun MedsScreen(modifier: Modifier) {
     var sheet by remember { mutableStateOf<List<String>?>(null) }
     var reminderSettings by remember { mutableStateOf(false) }
 
-    val logBySlot = logs.filter { it.slot != null }.associateBy { it.medId to it.slot }
+    val medLogs = remember(logs) { com.malluwayne.batbloom.meds.DoseLogs(logs) }
     val courseByKey = courseLogs.associateBy { it.key }
     fun itemsOn(d: LocalDate): List<DoseItem> = buildList {
-        MedSchedule.dosesOn(meds, d).forEach { add(DoseItem.Med(it, logBySlot[it.med.id to it.slot])) }
+        MedSchedule.dosesOn(meds, d).forEach { add(DoseItem.Med(it, medLogs.of(it))) }
         schedule.slotsOn(d).forEach { s -> add(DoseItem.Course(s, schedule.timeOf(s, zone).toLocalDateTime(), courseByKey[s.key])) }
     }.sortedBy { it.at }
     // Recomputed only when the data or the day changes, not on every clock tick.

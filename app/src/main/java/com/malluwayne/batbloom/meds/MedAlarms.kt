@@ -29,7 +29,13 @@ object Meds {
     private fun dao(context: Context) = app(context).db.meds()
 
     suspend fun save(context: Context, m: MedEntity): Long {
+        val old = if (m.id == 0L) null else dao(context).get(m.id)
         val id = if (m.id == 0L) dao(context).insert(m) else { dao(context).update(m); m.id }
+        // A reminder still showing for a time that's no longer in the schedule can't log anything: take it away.
+        if (old != null) {
+            val today = java.time.LocalDate.now()
+            MedSchedule.dosesOn(listOf(old), today.minusDays(1)).plus(MedSchedule.dosesOn(listOf(old), today)).forEach { MedAlarms.clearIfDone(context, it.at) }
+        }
         MedAlarms.scheduleNext(context)
         return id
     }
@@ -97,7 +103,8 @@ object Meds {
     suspend fun mark(context: Context, dose: MedDose, status: String, at: Long = System.currentTimeMillis()) = logLock.withLock { markLocked(context, dose, status, at) }
 
     private suspend fun markLocked(context: Context, dose: MedDose, status: String, at: Long) {
-        val before = dao(context).logFor(dose.med.id, dose.slot)
+        // Also a log from before the time was edited: it moves to the dose's new time instead of being logged twice.
+        val before = logsOn(context, dose.date).of(dose)
         val logId = dao(context).log(MedLogEntity(before?.id ?: 0, dose.med.id, dose.slot, status, dose.qty, at))
         val wasTaken = before?.status == DoseStatus.TAKEN
         val isTaken = status == DoseStatus.TAKEN
@@ -129,12 +136,16 @@ object Meds {
         changed(context)
     }
 
+    /** The logs of every scheduled dose from [from] to [to], both included. */
+    suspend fun logsOn(context: Context, from: java.time.LocalDate, to: java.time.LocalDate = from): DoseLogs =
+        DoseLogs(dao(context).slotLogs(from.toString(), to.plusDays(1).toString()))
+
     /** Scheduled doses at [at] that are not logged yet. */
     suspend fun openAt(context: Context, at: LocalDateTime): List<MedDose> {
         val doses = MedSchedule.dosesOn(dao(context).allNow(), at.toLocalDate()).filter { it.at == at }
         if (doses.isEmpty()) return emptyList()
-        val logged = dao(context).logsForSlots(doses.map { it.slot }.distinct()).map { it.medId to it.slot }.toSet()
-        return doses.filter { (it.med.id to it.slot) !in logged }
+        val logs = logsOn(context, at.toLocalDate())
+        return doses.filter { logs.of(it) == null }
     }
 }
 
@@ -317,8 +328,8 @@ object MedAlarms {
         val a = app(context)
         val today = java.time.LocalDate.now()
         val doses = MedSchedule.dosesOn(a.db.meds().allNow(), today)
-        val logs = if (doses.isEmpty()) emptyList() else a.db.meds().logsForSlots(doses.map { it.slot }.distinct())
-        val takenMeds = doses.count { d -> logs.any { it.medId == d.med.id && it.slot == d.slot && it.status == DoseStatus.TAKEN } }
+        val logs = Meds.logsOn(context, today)
+        val takenMeds = doses.count { logs.taken(it) }
         val course = a.prefs.schedule.value.slotsOn(today)
         val takenCourse = course.count { a.repo.doseStatus(it.key) == DoseStatus.TAKEN }
         return (takenMeds + takenCourse) to (doses.size + course.size)
@@ -341,11 +352,11 @@ object MedAlarms {
         val a = app(context)
         val today = now.toLocalDate()
         val doses = MedSchedule.dosesOn(a.db.meds().allNow(), today).filter { !it.at.isAfter(now) }
-        val logged = if (doses.isEmpty()) emptySet() else a.db.meds().logsForSlots(doses.map { it.slot }.distinct()).map { it.medId to it.slot }.toSet()
+        val logs = Meds.logsOn(context, today)
         val s = a.prefs.schedule.value
         val zone = ZoneId.systemDefault()
         val course = s.slotsOn(today).filter { !s.timeOf(it, zone).toLocalDateTime().isAfter(now) && a.repo.doseStatus(it.key) == null }
-        return (doses.filter { (it.med.id to it.slot) !in logged }.map { it.med.name } + course.map { "Varenicline" }).distinct()
+        return (doses.filter { logs.of(it) == null }.map { it.med.name } + course.map { "Varenicline" }).distinct()
     }
 
     suspend fun postRoundup(context: Context) {

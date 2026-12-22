@@ -190,13 +190,14 @@ object Badges {
     fun bestMedStreak(
         meds: List<com.malluwayne.batbloom.data.MedEntity>, taken: Set<Pair<Long, String>>, today: LocalDate, from: LocalDate,
     ): Int {
+        val logged = com.malluwayne.batbloom.meds.LoggedSlots(taken)
         var best = 0
         var run = 0
         var d = from
         while (!d.isAfter(today)) {
             val doses = com.malluwayne.batbloom.meds.MedSchedule.dosesOn(meds, d)
             if (doses.isNotEmpty()) {
-                if (doses.all { (it.med.id to it.slot) in taken }) { run++; best = maxOf(best, run) } else if (d != today) run = 0
+                if (doses.all { logged.of(it) != null }) { run++; best = maxOf(best, run) } else if (d != today) run = 0
             }
             d = d.plusDays(1)
         }

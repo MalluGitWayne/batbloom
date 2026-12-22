@@ -92,11 +92,18 @@ class MedLoggingTest {
         assertEquals(9.0, med().stock, 0.0)
     }
 
-    @Ignore("Known bug, not fixed yet") @Test fun changingTheTimeKeepsTodaysDoseLogged() = runBlocking {
+    @Test fun changingTheTimeKeepsTodaysDoseLogged() = runBlocking {
         add(times = "00:00*1")
         Meds.mark(ctx, dose(), DoseStatus.TAKEN)
         Meds.save(ctx, med().copy(times = "00:05*1")) // moved by five minutes
         assertEquals("today's dose is asked for again", emptyList<MedDose>(), Meds.openAt(ctx, today.atTime(0, 5)))
+        assertEquals(1 to 1, MedAlarms.todayCounts(ctx).let { (t, d) -> val c = app.prefs.schedule.value.slotsOn(today).size; t to d - c })
+        // Logged again at its new time: still one log, and one tablet used.
+        Meds.mark(ctx, dose(), DoseStatus.TAKEN)
+        assertEquals(1, app.db.meds().slotLogs(today.toString(), today.plusDays(1).toString()).count { it.medId == id })
+        assertEquals(9.0, med().stock, 0.0)
+        Meds.undo(ctx, app.db.meds().logFor(id, dose().slot)!!.id)
+        assertEquals(1, Meds.openAt(ctx, today.atTime(0, 5)).size)
     }
 
     @Ignore("Known bug, not fixed yet") @Test fun asNeededDosesLoggedTogetherAllComeOffTheStock() = runBlocking {

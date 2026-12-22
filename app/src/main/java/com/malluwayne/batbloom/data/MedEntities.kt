@@ -76,7 +76,8 @@ interface MedDao {
     @Query("SELECT * FROM med_log WHERE id = :id") suspend fun logById(id: Long): MedLogEntity?
     @Query("DELETE FROM med_log WHERE id = :id") suspend fun deleteLog(id: Long)
     @Query("SELECT * FROM med_log WHERE actedAt >= :since OR slot >= :sinceSlot ORDER BY actedAt DESC") fun logsSince(since: Long, sinceSlot: String): Flow<List<MedLogEntity>>
-    @Query("SELECT * FROM med_log WHERE slot IN (:slots)") suspend fun logsForSlots(slots: List<String>): List<MedLogEntity>
+    /** Scheduled logs of every medication with slots in [from, to) ("2026-11-24" to "2026-11-25" is one day). */
+    @Query("SELECT * FROM med_log WHERE slot >= :from AND slot < :to") suspend fun slotLogs(from: String, to: String): List<MedLogEntity>
     @Query("SELECT * FROM med_log WHERE medId = :medId ORDER BY actedAt DESC LIMIT :limit") fun history(medId: Long, limit: Int): Flow<List<MedLogEntity>>
     /** Every log acted on since [since], newest first (the History screen). */
     @Query("SELECT * FROM med_log WHERE actedAt >= :since ORDER BY actedAt DESC") fun logsAfter(since: Long): Flow<List<MedLogEntity>>

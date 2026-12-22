@@ -194,6 +194,38 @@ object MedSchedule {
 }
 
 /**
+ * Which logged slot counts for a dose. Normally the dose's own; but logs keep the time they were made for, so after a
+ * medication's times are edited the older ones match no time any more. Those stand in for the nearest dose of the same
+ * day that has no log of its own: moving 8:00 to 8:30 leaves today's dose, and every past day's, logged.
+ */
+class LoggedSlots(slots: Collection<Pair<Long, String>>) {
+    private val byDay = slots.groupBy({ it.first to asciiDigits(it.second).take(10) }, { it.second })
+
+    /** The logged slot that counts for [dose], or null when it isn't logged. */
+    fun of(dose: MedDose): String? {
+        val day = byDay[dose.med.id to dose.date.toString()] ?: return null
+        if (dose.slot in day) return dose.slot
+        val times = MedSchedule.timesOn(dose.med, dose.date).associate { slotOf(dose.date, it.time) to it.time }
+        val free = times.filterKeys { it !in day }.toMutableMap()
+        for (old in day.filter { it !in times }.sorted()) {
+            val at = runCatching { LocalDateTime.parse(asciiDigits(old)).toLocalTime() }.getOrNull() ?: continue
+            val nearest = free.minByOrNull { kotlin.math.abs(ChronoUnit.MINUTES.between(it.value, at)) }?.key ?: return null
+            if (nearest == dose.slot) return old
+            free.remove(nearest)
+        }
+        return null
+    }
+}
+
+/** The log entry of each dose, found through [LoggedSlots]. */
+class DoseLogs(logs: List<com.malluwayne.batbloom.data.MedLogEntity>) {
+    private val byKey = logs.filter { it.slot != null }.associateBy { it.medId to it.slot!! }
+    private val slots = LoggedSlots(byKey.keys)
+    fun of(dose: MedDose): com.malluwayne.batbloom.data.MedLogEntity? = slots.of(dose)?.let { byKey[dose.med.id to it] }
+    fun taken(dose: MedDose): Boolean = of(dose)?.status == com.malluwayne.batbloom.data.DoseStatus.TAKEN
+}
+
+/**
  * Tablets a logged dose couldn't take off because the supply had run out, by log. Undoing that dose gives back only
  * what was really taken, so the count doesn't grow. Tiny, so it lives in its own preferences file.
  */

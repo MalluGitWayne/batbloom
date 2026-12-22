@@ -72,16 +72,19 @@ object MedHistory {
     ): Pair<Int, Int> {
         val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(now.toLocalDate()) }.toList()
         val wanted = meds.filter { name == null || it.name == name }
-        val medDue = if (name == VARENICLINE) 0 else days.sumOf { d -> MedSchedule.dosesOn(wanted, d).count { !it.at.isAfter(now) } }
-        val courseDue = if (name == null || name == VARENICLINE) {
-            days.sumOf { d -> schedule.slotsOn(d).count { !schedule.timeOf(it, zone).toLocalDateTime().isAfter(now) } }
-        } else 0
-        val due = medDue + courseDue
-        val taken = entries.count {
-            it.status == DoseStatus.TAKEN && it.scheduled != null && !it.day.isBefore(from) && (name == null || it.name == name)
-        }
-        // Archived medications' old doses aren't in the schedule any more: never show more taken than due.
-        return taken.coerceAtMost(due) to due
+        // Each due dose is looked up on its own: one taken early (not due yet), or an old dose of an archived
+        // medication, must not make up for one that was missed.
+        val doses = if (name == VARENICLINE) emptyList() else days.flatMap { MedSchedule.dosesOn(wanted, it) }.filter { !it.at.isAfter(now) }
+        val logs = DoseLogs(entries.filter { it.medId != null && it.scheduled != null }.map {
+            MedLogEntity(0, it.medId!!, slotOf(it.scheduled!!.toLocalDate(), it.scheduled.toLocalTime()), it.status, 0.0, 0)
+        })
+        val course = if (name == null || name == VARENICLINE) {
+            days.flatMap { schedule.slotsOn(it) }.filter { !schedule.timeOf(it, zone).toLocalDateTime().isAfter(now) }
+        } else emptyList()
+        val courseTaken = entries.filter { it.medId == null && it.status == DoseStatus.TAKEN }.map { it.scheduled }.toSet()
+        val taken = doses.count { logs.taken(it) } +
+            course.count { it.date.atTime(if (it.morning) schedule.amTime else schedule.pmTime) in courseTaken }
+        return taken to (doses.size + course.size)
     }
 
     private val csvDate = DateTimeFormatter.ofPattern("yyyy-MM-dd")

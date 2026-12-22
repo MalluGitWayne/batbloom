@@ -121,7 +121,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             val monthLogs by remember(m.id, month) {
                 app.db.meds().logsInRange(m.id, month.atDay(1).toString(), month.plusMonths(1).atDay(1).toString())
             }.collectAsState(emptyList())
-            val taken = remember(monthLogs) { monthLogs.filter { it.status == DoseStatus.TAKEN }.mapNotNull { it.slot }.toSet() }
+            val doseLogs = remember(monthLogs) { com.malluwayne.batbloom.meds.DoseLogs(monthLogs) }
             val first = java.time.YearMonth.from(LocalDate.parse(m.startDate))
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -132,11 +132,11 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                 var dayShown by remember { mutableStateOf<LocalDate?>(null) }
                 MonthDots(month, today, onDay = { dayShown = it }) { d ->
                     val doses = if (d.isAfter(today)) emptyList() else MedSchedule.dosesOn(listOf(m), d)
-                    DayDoses(d, doses.size, doses.count { it.slot in taken })
+                    DayDoses(d, doses.size, doses.count { doseLogs.taken(it) })
                 }
                 dayShown?.let { d -> DayDosesDialog(m, d, monthLogs) { dayShown = null } }
                 val days = (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { !it.isAfter(today) }
-                    .map { d -> MedSchedule.dosesOn(listOf(m), d).let { l -> l.size to l.count { it.slot in taken } } }
+                    .map { d -> MedSchedule.dosesOn(listOf(m), d).let { l -> l.size to l.count { doseLogs.taken(it) } } }
                 val due = days.sumOf { it.first }
                 if (due > 0) Text("${days.sumOf { it.second } * 100 / due}% of doses taken this month", color = Muted, fontSize = 13.sp)
             }
@@ -204,8 +204,8 @@ private fun DayDosesDialog(m: MedEntity, day: LocalDate, logs: List<com.malluway
     val zone = ZoneId.systemDefault()
     val schedule by BatbloomApp.instance.prefs.schedule.collectAsState()
     val logged = com.malluwayne.batbloom.meds.MedHistory.entries(listOf(m), logs, emptyList(), schedule, zone).filter { it.day == day }
-    val loggedSlots = logs.mapNotNull { it.slot }.toSet()
-    val open = MedSchedule.dosesOn(listOf(m), day).filter { it.slot !in loggedSlots }
+    val doseLogs = com.malluwayne.batbloom.meds.DoseLogs(logs)
+    val open = MedSchedule.dosesOn(listOf(m), day).filter { doseLogs.of(it) == null }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(DateTimeFormatter.ofPattern("EEEE, d MMMM").format(day)) },

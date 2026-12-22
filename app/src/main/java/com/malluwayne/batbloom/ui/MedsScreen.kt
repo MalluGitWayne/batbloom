@@ -255,17 +255,18 @@ fun MedsScreen(modifier: Modifier) {
                 onClick = { courseDetail = true },
             )
             active.forEach { m ->
-                val days = MedSchedule.daysOfStock(m, today)
+                val supply = remember(m, today, medLogs) { MedSchedule.supply(m, today, medLogs) }
+                val short = supply != null && !supply.enough && (supply.days <= 7 || supply.doses == 0)
                 MedListRow(
                     art = { PillArt(m, 48.dp) },
                     title = m.name + MedSchedule.strengthLabel(m).let { if (it.isBlank()) "" else " · $it" },
                     subtitle = if (MedSchedule.finished(m, today)) "Course finished \u00B7 tap to archive" else MedSchedule.summary(m) + when {
                         m.stock < 0 -> ""
-                        days != null && days <= 7 -> " · only ${MedSchedule.fmtQty(m.stock)} left"
-                        days != null -> " · ${MedSchedule.fmtQty(m.stock)} left, until ${DateTimeFormatter.ofPattern("d MMM").format(MedSchedule.runsOutOn(m, today))}"
+                        short -> " · only ${MedSchedule.fmtQty(m.stock)} left"
+                        supply != null && !supply.enough -> " · ${MedSchedule.fmtQty(m.stock)} left, until ${DateTimeFormatter.ofPattern("d MMM").format(supply.until)}"
                         else -> " · ${MedSchedule.fmtQty(m.stock)} left"
                     },
-                    warn = days != null && days <= 7,
+                    warn = short,
                     onClick = { detailId = m.id },
                 )
             }

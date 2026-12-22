@@ -127,14 +127,16 @@ object MedSchedule {
             .flatMap { m -> timesOn(m, date).map { MedDose(m, date, it.time, it.qty) } }
             .sortedWith(compareBy<MedDose> { it.time }.thenBy { it.med.name.lowercase() })
 
-    /** The first scheduled dose time strictly after [now], looking up to two weeks ahead. */
-    fun nextTime(meds: List<MedEntity>, now: LocalDateTime): LocalDateTime? {
-        for (i in 0..maxOf(62, meds.maxOfOrNull { it.intervalDays } ?: 0)) {
-            val d = now.toLocalDate().plusDays(i.toLong())
-            dosesOn(meds, d).map { it.at }.firstOrNull { it.isAfter(now) }?.let { return it }
+    /** The first scheduled dose time strictly after [now], however far off a medication starts. */
+    fun nextTime(meds: List<MedEntity>, now: LocalDateTime): LocalDateTime? = meds.mapNotNull { m ->
+        val start = runCatching { LocalDate.parse(m.startDate) }.getOrNull() ?: return@mapNotNull null
+        val from = maxOf(now.toLocalDate(), start)
+        // Far enough for one full round of the schedule: a week, the interval, or the rest of a tapering course.
+        val taper = if (Frequency.of(m.frequency) == Frequency.Taper) courseEnd(m)?.let { ChronoUnit.DAYS.between(from, it) } ?: 0 else 0
+        (0..maxOf(8L, m.intervalDays + 1L, taper)).firstNotNullOfOrNull { i ->
+            dosesOn(listOf(m), from.plusDays(i)).firstOrNull { it.at.isAfter(now) }?.at
         }
-        return null
-    }
+    }.minOrNull()
 
     /** Scheduled dose times at or before [now] and less than [hours] ago (yesterday's late doses included). */
     fun missedTimes(meds: List<MedEntity>, now: LocalDateTime, hours: Long): List<LocalDateTime> =
@@ -174,23 +176,50 @@ object MedSchedule {
         return if (f.unitWord == "mL") "$n mL" else "$n ${f.unitWord}" + if (qty == 1.0) "" else "s"
     }
 
-    /** Units used per day on average over the next 7 days (for "stock lasts until"). */
-    fun dailyUse(m: MedEntity, from: LocalDate): Double {
-        val week = (0 until 7).map { from.plusDays(it.toLong()) }
-        val total = week.filter { occursOn(m, it) }.sumOf { d -> timesOn(m, d).sumOf { t -> t.qty } }
-        return total / 7.0
+    /**
+     * How far the supply goes. [until]: the last day before a dose it can't cover (the last dose's day when it's
+     * [enough] for the whole course). [days]: how many days that is, today included while a dose of it is still to come.
+     */
+    data class Supply(val until: LocalDate, val days: Int, val doses: Int, val enough: Boolean) {
+        /** About 3 days or less, or at most one more dose (a weekly one would otherwise only warn at none left). */
+        val low: Boolean get() = !enough && (days <= 3 || doses <= 1)
     }
 
-    /** How many days the stock lasts at the scheduled rate, or null if not tracked / not scheduled. */
-    fun daysOfStock(m: MedEntity, from: LocalDate): Int? {
-        if (m.stock < 0) return null
-        val use = dailyUse(m, from)
-        if (use <= 0) return null
-        return (m.stock / use).toInt()
+    /**
+     * Follows the coming doses from [from] until the stock can't cover one. Doses in [logs] on that day have already
+     * come off it. Null when it isn't counted, nothing is scheduled, or it lasts for years.
+     */
+    fun supply(m: MedEntity, from: LocalDate, logs: DoseLogs? = null): Supply? {
+        if (m.stock < 0 || Frequency.of(m.frequency) == Frequency.AsNeeded) return null
+        val end = courseEnd(m)
+        var day = maxOf(from, runCatching { LocalDate.parse(m.startDate) }.getOrNull() ?: return null)
+        val today = dosesOn(listOf(m), from)
+        val first = if (today.isNotEmpty() && logs != null && today.all { logs.of(it) != null }) from.plusDays(1) else from
+        fun days(until: LocalDate) = (ChronoUnit.DAYS.between(first, until) + 1).toInt().coerceAtLeast(0)
+        var left = m.stock
+        var doses = 0
+        var last: LocalDate? = null
+        repeat(3 * 366) {
+            if (end != null && day.isAfter(end)) return last?.let { Supply(it, days(it), doses, enough = true) }
+            for (d in dosesOn(listOf(m), day)) {
+                if (day == from && logs?.of(d) != null) continue
+                if (left + 1e-9 < d.qty) return day.minusDays(1).let { Supply(maxOf(it, from), days(it), doses, enough = false) }
+                left -= d.qty; doses++; last = day
+            }
+            day = day.plusDays(1)
+        }
+        return null
     }
 
-    /** Roughly the last day the supply covers, counting from [from]; null when it isn't tracked. */
-    fun runsOutOn(m: MedEntity, from: LocalDate): LocalDate? = daysOfStock(m, from)?.let { from.plusDays((it - 1).coerceAtLeast(0).toLong()) }
+    private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM")
+
+    /** "12 left · lasts until Fri 4 Dec". */
+    fun supplyText(m: MedEntity, s: Supply?): String = "${fmtQty(m.stock)} left" + when {
+        s == null -> ""
+        s.enough -> " · enough for the whole course"
+        s.doses == 0 -> " · not enough for the next dose"
+        else -> " · lasts until ${dayFmt.format(s.until)}"
+    }
 }
 
 /**

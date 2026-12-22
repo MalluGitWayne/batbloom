@@ -93,11 +93,11 @@ object Meds {
         adjustStock(context, medId, (qty - StockShort.take(context, "m$logId")).coerceAtLeast(0.0))
     }
 
-    /** Once a day per medication, when about 3 days or less are left. */
-    private fun warnLowStock(context: Context, m: MedEntity) {
+    /** Once a day per medication, when it's nearly out ([MedSchedule.Supply.low]). */
+    private suspend fun warnLowStock(context: Context, m: MedEntity) {
         val today = java.time.LocalDate.now()
-        val days = MedSchedule.daysOfStock(m, today) ?: return
-        if (days > 3) return
+        val supply = MedSchedule.supply(m, today, logsOn(context, today)) ?: return
+        if (!supply.low) return
         val sp = context.getSharedPreferences("med_alerts", Context.MODE_PRIVATE)
         if (sp.getString("low_${m.id}", "") == today.toString()) return
         sp.edit { putString("low_${m.id}", today.toString()) }
@@ -108,7 +108,7 @@ object Meds {
         val n = NotificationCompat.Builder(context, MedAlarms.CH_MEDS)
             .setSmallIcon(R.drawable.ic_stat_bloom)
             .setContentTitle("Running low on ${m.name}")
-            .setContentText("${MedSchedule.fmtQty(m.stock)} left, enough until ${DateTimeFormatter.ofPattern("EEE d MMM").format(MedSchedule.runsOutOn(m, today))}. Time to refill.")
+            .setContentText("${MedSchedule.supplyText(m, supply)}. Time to refill.")
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()

@@ -101,15 +101,11 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             }
         }
         SectionCard("Supply") {
-            val days = MedSchedule.daysOfStock(m, today)
+            val supply = remember(m, today, history) { MedSchedule.supply(m, today, com.malluwayne.batbloom.meds.DoseLogs(history)) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { stockDialog = true }) {
                 Text(
-                    when {
-                        m.stock < 0 -> "Not tracked · tap to add how many you have"
-                        days != null -> "${MedSchedule.fmtQty(m.stock)} left · lasts until ${DateTimeFormatter.ofPattern("EEE d MMM").format(MedSchedule.runsOutOn(m, today))}"
-                        else -> "${MedSchedule.fmtQty(m.stock)} left"
-                    },
-                    color = if (days != null && days <= 7) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    if (m.stock < 0) "Not tracked · tap to add how many you have" else MedSchedule.supplyText(m, supply),
+                    color = if (supply != null && !supply.enough && (supply.days <= 7 || supply.doses == 0)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Chevron()

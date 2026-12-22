@@ -39,6 +39,8 @@ import kotlinx.coroutines.launch
 
 // The Exam tab's forms: a set of questions, a test result, and the exam's settings.
 
+private const val MAX_SET = 1000
+
 /** What's typed in the questions form. */
 class QuestionSet {
     var takeAway by mutableStateOf(false)
@@ -49,7 +51,11 @@ class QuestionSet {
 
     fun clear() { takeAway = false; count = ""; right = ""; subject = null; checked = false }
 
-    val countError get() = if ((count.toIntOrNull() ?: 0) <= 0) "Enter how many questions" else null
+    val countError: String? get() {
+        val n = count.toIntOrNull() ?: 0
+        // A slip of the finger ("1000" for "100") would spoil the totals; taking away has no limit, to put such a one right.
+        return if (n <= 0) "Enter how many questions" else if (!takeAway && n > MAX_SET) "Enter $MAX_SET or fewer at a time" else null
+    }
     val rightError: String? get() {
         val n = count.toIntOrNull() ?: return null
         return if (!takeAway && (right.toIntOrNull() ?: 0) > n) "That's more than the $n you did" else null

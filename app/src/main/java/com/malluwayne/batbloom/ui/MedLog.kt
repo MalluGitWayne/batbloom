@@ -194,13 +194,16 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
         )
         group.forEach { i ->
             val (art, title, sub) = describe(i)
+            // With large text the buttons go under the name, so it isn't squeezed into a few letters a line.
+            val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
             Row(verticalAlignment = Alignment.CenterVertically) {
                 art()
                 Column(Modifier.weight(1f).padding(start = 12.dp, end = Space.s)) {
                     Text(title, fontWeight = FontWeight.SemiBold)
                     if (sub.isNotBlank()) Text(sub, color = Muted, fontSize = Type.caption)
+                    if (large) Segmented(choice[i.key]) { choice[i.key] = it }
                 }
-                Segmented(choice[i.key]) { choice[i.key] = it }
+                if (!large) Segmented(choice[i.key]) { choice[i.key] = it }
             }
         }
         if (group.any { it.open }) TextButton({ group.forEach { choice[it.key] = DoseStatus.SKIPPED } }) { Text("Skip all") }
@@ -228,9 +231,14 @@ internal fun logDoses(ctx: android.content.Context, changes: List<Pair<DoseItem,
                 is DoseItem.Course -> DoseAlarms.mark(ctx, i.slot, status, at)
             }
         }
-        val what = if (changes.size == 1) describe(changes[0].first).second else "${changes.size} doses"
-        val said = changes.map { it.second }.distinct().singleOrNull()
-        Notice.show(what + when (said) { DoseStatus.TAKEN -> " taken"; DoseStatus.SKIPPED -> " skipped"; else -> " changed" }) {
+        fun word(s: String?) = when (s) { DoseStatus.TAKEN -> "taken"; DoseStatus.SKIPPED -> "skipped"; else -> "not logged" }
+        val counts = changes.groupBy { word(it.second) }.mapValues { it.value.size }
+        val said = when {
+            changes.size == 1 -> "${describe(changes[0].first).second} ${word(changes[0].second)}"
+            counts.size == 1 -> "${changes.size} doses ${counts.keys.first()}"
+            else -> counts.entries.joinToString(", ") { (w, n) -> "$n $w" } // "2 taken, 1 skipped"
+        }
+        Notice.show(said) {
             app.appScope.launch {
                 // Also brings the reminder back if the dose is still worth taking.
                 if (new.isNotEmpty()) com.malluwayne.batbloom.meds.MedAlarms.undoAll(ctx, changes[0].first.at, new.toLongArray(), at)

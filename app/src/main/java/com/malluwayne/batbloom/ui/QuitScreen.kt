@@ -263,8 +263,8 @@ private fun QuitEditPage(modifier: Modifier, onBack: () -> Unit) {
         val now = prefs.smoking.value
         prefs.setSmoking(
             now.copy(
-                perDay = perDay.toIntOrNull() ?: now.perDay,
-                packSize = pack.toIntOrNull()?.takeIf { it > 0 } ?: now.packSize,
+                perDay = perDay.toIntOrNull()?.takeIf { it <= MAX_CIGS } ?: now.perDay,
+                packSize = pack.toIntOrNull()?.takeIf { it in 1..MAX_CIGS } ?: now.packSize,
                 packPrice = price.toDoubleOrNull() ?: now.packPrice,
             ),
         )
@@ -285,8 +285,8 @@ private fun QuitEditPage(modifier: Modifier, onBack: () -> Unit) {
             if (quit != null) { RowLine(); ActionRow("Clear the quit day") { changeQuit(prefs, "Quit day cleared") { prefs.setQuitDate(null) } } }
         }
         SectionTitle("Before you quit")
-        NumberBox("Cigarettes a day", perDay, whole = true, error = if (perDay.isBlank()) "Enter a number" else null) { perDay = it; saveSmoking() }
-        NumberBox("Cigarettes per pack", pack, whole = true, error = if ((pack.toIntOrNull() ?: 0) < 1) "Enter 1 or more" else null) { pack = it; saveSmoking() }
+        NumberBox("Cigarettes a day", perDay, whole = true, error = if (perDay.isBlank()) "Enter a number" else if (perDay.toInt() > MAX_CIGS) "Enter $MAX_CIGS or fewer" else null) { perDay = it; saveSmoking() }
+        NumberBox("Cigarettes per pack", pack, whole = true, error = if ((pack.toIntOrNull() ?: 0) !in 1..MAX_CIGS) "Enter 1 to $MAX_CIGS" else null) { pack = it; saveSmoking() }
         NumberBox("Price per pack (₹)", price, error = if (price.toDoubleOrNull() == null) "Enter a price" else null) { price = it; saveSmoking() }
         SectionTitle("To keep you going")
         val sentences = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)
@@ -301,6 +301,8 @@ private fun QuitEditPage(modifier: Modifier, onBack: () -> Unit) {
     if (pickDate) DateDialog(quit ?: java.time.LocalDate.now(), { pickDate = false }) { prefs.setQuitDate(it); prefs.setSmokingSetupDone() }
     if (pickTime) TimeDialog(quitTime, { pickTime = false }) { prefs.setQuitTime(it) }
 }
+
+private const val MAX_CIGS = 200
 
 @Composable
 fun NumberBox(label: String, value: String, whole: Boolean = false, error: String? = null, onChange: (String) -> Unit) {

@@ -142,7 +142,8 @@ fun ExamScreen(modifier: Modifier) {
                 }
                 val current by prefs.subject.collectAsState()
                 val next = ExamPlan.suggest(subjects).firstOrNull() ?: current
-                PrimaryButton("Study now \u00B7 $next") { study(next) }
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                PrimaryButton("Study now \u00B7 $next") { prefs.setTag(Tags.FMGE); prefs.setSubject(next); com.malluwayne.batbloom.Starter.startAndShow(ctx) }
             }
 
             // Questions (MCQs) done today

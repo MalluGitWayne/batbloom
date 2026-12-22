@@ -22,11 +22,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,11 +42,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -128,7 +130,9 @@ private fun SetupView() {
     var editPlan by remember { mutableStateOf(false) }
     var explainUsage by remember { mutableStateOf(false) }
 
-    Page {
+    // Start stays above the tab bar, in reach of the thumb; everything else scrolls behind it.
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Page(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Focus", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f).semantics { heading() })
             Box {
@@ -182,8 +186,6 @@ private fun SetupView() {
                 ValueRow("Rounds and breaks", "${plan.shortBreak} and ${plan.longBreak} min") { editPlan = true }
             }
         }
-        Spacer(Modifier.height(Space.l))
-        PrimaryButton(if (stopwatch) "Start stopwatch" else if (pomodoro) "Start Pomodoro" else "Start") { Starter.fromPrefs(ctx) }
 
         // With battery saving on for Batbloom, many phones close it mid-session. The session is recovered either way,
         // but it's better not to be closed at all. One hint at a time: this matters more than leave detection.
@@ -198,24 +200,22 @@ private fun SetupView() {
             !hasUsage -> SetupHint("Leave detection is off.", "Turn on") { explainUsage = true }
         }
     }
+    PrimaryButton(
+        if (stopwatch) "Start stopwatch" else if (pomodoro) "Start Pomodoro" else "Start",
+        Modifier.widthIn(max = ContentWidth + Space.xl).padding(horizontal = Space.m, vertical = Space.s),
+    ) { Starter.fromPrefs(ctx) }
+    }
 
-    if (pickWhat) FocusOnDialog { pickWhat = false }
-    if (addPast) AddPastSessionDialog { addPast = false }
-    if (pickPlant) PlantDialog { pickPlant = false }
-    if (editPlan) AlertDialog(
-        onDismissRequest = { editPlan = false },
-        confirmButton = { TextButton({ editPlan = false }) { Text("Done") } },
-        title = { Text("Pomodoro") },
-        text = {
-            Column {
-                Stepper("Focus", plan.focusMinutes, 10, 60, 5, "min") { prefs.setPlan(plan.copy(focusMinutes = it)) }
-                Stepper("Short break", plan.shortBreak, 1, 15, 1, "min") { prefs.setPlan(plan.copy(shortBreak = it)) }
-                Stepper("Long break", plan.longBreak, 5, 40, 5, "min") { prefs.setPlan(plan.copy(longBreak = it)) }
-                Stepper("Rounds", plan.rounds, 1, 8, 1, "") { prefs.setPlan(plan.copy(rounds = it)) }
-                Text("Total ${Rules.formatMinutes(plan.totalMinutes())}", color = Muted, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-    )
+    if (pickWhat) FocusOnSheet { pickWhat = false }
+    if (addPast) AddPastSessionSheet { addPast = false }
+    if (pickPlant) PlantSheet { pickPlant = false }
+    if (editPlan) Sheet("Pomodoro", { editPlan = false }, leave = null) {
+        Stepper("Focus", plan.focusMinutes, 10, 60, 5, "min") { prefs.setPlan(plan.copy(focusMinutes = it)) }
+        Stepper("Short break", plan.shortBreak, 1, 15, 1, "min") { prefs.setPlan(plan.copy(shortBreak = it)) }
+        Stepper("Long break", plan.longBreak, 5, 40, 5, "min") { prefs.setPlan(plan.copy(longBreak = it)) }
+        Stepper("Rounds", plan.rounds, 1, 8, 1, "") { prefs.setPlan(plan.copy(rounds = it)) }
+        Note("Total ${Rules.formatMinutes(plan.totalMinutes())}")
+    }
     if (explainUsage) AlertDialog(
         onDismissRequest = { explainUsage = false },
         title = { Text("Leave detection") },
@@ -268,77 +268,78 @@ private fun SetupHint(text: String, action: String, onClick: () -> Unit) {
     }
 }
 
-/** Tag, FMGE subject and custom tags, in one dialog. */
+/** What the session is for: a tag, or an FMGE subject. Picking one is enough; a new tag is added with it. */
 @Composable
-internal fun FocusOnDialog(onClose: () -> Unit) {
+internal fun FocusOnSheet(onClose: () -> Unit) {
     val prefs = BatbloomApp.instance.prefs
     val tag by prefs.tag.collectAsState()
     val subject by prefs.subject.collectAsState()
     val custom by prefs.customTags.collectAsState()
-    var adding by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        confirmButton = { TextButton(onClose) { Text("Done") } },
-        title = { Text("Focusing on") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (Tags.all.filter { it != Tags.CRAVING } + custom).forEach { t -> ChoiceChip(t, tag == t) { prefs.setTag(t) } }
-                    ChoiceChip("New tag", false) { adding = true }
-                }
-                if (adding) Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("New tag") })
-                    TextButton({
-                        if (text.isNotBlank()) { prefs.addTag(text); prefs.setTag(text.trim().take(20)) }
-                        adding = false; text = ""
-                    }) { Text("Add") }
-                }
-                if (tag == Tags.FMGE) {
-                    Text("Subject", color = Muted, fontSize = Type.small, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                    Column(Modifier.selectableGroup()) { Tags.fmgeSubjects.forEach { s -> ChoiceRow(s, s == subject, inset = 0.dp) { prefs.setSubject(s) } } }
-                }
-            }
-        },
-    )
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable { mutableStateOf("") }
+    val all = Tags.all.filter { it != Tags.CRAVING } + custom
+    fun add() {
+        val name = text.trim()
+        if (name.isEmpty()) return
+        // "study" is the tag "Study", not a second one.
+        val known = all.firstOrNull { it.equals(name, ignoreCase = true) }
+        if (known == null) prefs.addTag(name)
+        prefs.setTag(known ?: name)
+    }
+    Sheet("Focusing on", onClose, leave = null, onDone = { if (adding) add(); true }) { close ->
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            all.forEach { t -> ChoiceChip(t, tag == t) { prefs.setTag(t); if (t != Tags.FMGE) close() } }
+            ChoiceChip("New tag", adding) { adding = !adding }
+        }
+        if (adding) {
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
+            OutlinedTextField(
+                text, { text = it.take(20) }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, label = { Text("New tag") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add(); close() }),
+            )
+        }
+        if (tag == Tags.FMGE && !adding) Column(Modifier.selectableGroup()) {
+            SectionTitle("Subject")
+            Tags.fmgeSubjects.forEach { s -> ChoiceRow(s, s == subject, inset = 0.dp) { prefs.setSubject(s); close() } }
+        }
+    }
 }
 
 @Composable
-private fun PlantDialog(onClose: () -> Unit) {
+private fun PlantSheet(onClose: () -> Unit) {
     val app = BatbloomApp.instance
     val owned by app.repo.unlocked.collectAsState(setOf("moonflower"))
     val blooms by app.repo.bloomCount.collectAsState(0)
     val plant by app.prefs.selectedPlant.collectAsState()
-    AlertDialog(
-        onDismissRequest = onClose,
-        confirmButton = { TextButton(onClose) { Text("Close") } },
-        title = { Text("Plant") },
-        text = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlantCatalog.all.forEach { p ->
-                    val have = p.id in owned
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.width(76.dp).then(if (have) Modifier.clickable { app.prefs.setSelectedPlant(p.id); onClose() } else Modifier),
-                    ) {
-                        Box(
-                            Modifier.size(72.dp).clip(RoundedCornerShape(Radius.medium)).plantTile()
-                                .border(2.dp, if (p.id == plant) Accent else Color.Transparent, RoundedCornerShape(Radius.medium))
-                                .graphicsLayer(alpha = if (have) 1f else 0.35f),
-                        ) { PlantArt(p, 1f, false, Modifier.fillMaxSize(), animate = false) }
-                        Text(
-                            when {
-                                have -> p.name
-                                p.badge != null -> "Finish course"
-                                else -> "${blooms}/${p.cost} blooms"
-                            },
-                            fontSize = Type.caption, maxLines = 2, textAlign = TextAlign.Center, color = Muted,
-                        )
-                    }
+    Sheet("Plant", onClose, done = null, leave = "Close") { close ->
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PlantCatalog.all.forEach { p ->
+                val have = p.id in owned
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(76.dp).then(if (have) Modifier.selectable(p.id == plant, role = androidx.compose.ui.semantics.Role.RadioButton) { app.prefs.setSelectedPlant(p.id); close() } else Modifier),
+                ) {
+                    Box(
+                        Modifier.size(72.dp).clip(RoundedCornerShape(Radius.medium)).plantTile()
+                            .border(2.dp, if (p.id == plant) Accent else Color.Transparent, RoundedCornerShape(Radius.medium))
+                            .graphicsLayer(alpha = if (have) 1f else 0.35f),
+                    ) { PlantArt(p, 1f, false, Modifier.fillMaxSize(), animate = false) }
+                    Text(
+                        when {
+                            have -> p.name
+                            p.badge != null -> "Finish course"
+                            else -> "${blooms}/${p.cost} blooms"
+                        },
+                        fontSize = Type.caption, maxLines = 2, textAlign = TextAlign.Center, color = Muted,
+                    )
                 }
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -358,7 +359,12 @@ private fun RunningView(s: State.Running) {
     var confirm by remember { mutableStateOf(false) }
     var clockMode by remember { mutableStateOf(false) }
     if (clockMode) ClockMode(s, onExit = { clockMode = false })
-    Page(centred = true) {
+    // Started by mistake: in the first seconds it can be cancelled and leaves no wilted plant.
+    val fresh = Rules.canCancel(now - s.startAt, s.round) && s.sessionId >= 0
+    Column(Modifier.fillMaxSize()) {
+    // The tab bar steps aside during a session: this is the way to the rest of the app (the timer goes on).
+    Box(Modifier.padding(horizontal = Space.m)) { BackLink("Home") { Nav.tab.value = TabIds.HOME } }
+    Page(Modifier.weight(1f), centred = true) {
         RunningPlant(s)
         Spacer(Modifier.height(Space.l))
         Text(clock(if (sw) now - s.startAt else s.endAt - now), style = MaterialTheme.typography.displayLarge)
@@ -381,8 +387,10 @@ private fun RunningView(s: State.Running) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
             TextButton({ clockMode = true }) { Text("Clock mode") }
-            TextButton({ confirm = true }) { Text("Give up", color = MaterialTheme.colorScheme.error) }
+            if (fresh) TextButton({ FocusEngine.giveUp(ctx) }) { Text("Cancel") }
+            else TextButton({ confirm = true }) { Text("Give up", color = MaterialTheme.colorScheme.error) }
         }
+    }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
@@ -396,6 +404,7 @@ private fun RunningView(s: State.Running) {
 @Composable
 private fun BreakView(s: State.Break) {
     val ctx = LocalContext.current
+    var confirm by remember { mutableStateOf(false) }
     val now = rememberNow() + FocusEngine.clockOffset
     Page(centred = true) {
         SkyWithPlant(s.request.plantId, 1f, false)
@@ -408,8 +417,15 @@ private fun BreakView(s: State.Break) {
             textAlign = TextAlign.Center, color = Muted,
         )
         Spacer(Modifier.height(Space.l))
-        TextButton({ FocusEngine.giveUp(ctx) }) { Text("End cycle now") }
+        TextButton({ confirm = true }) { Text("End cycle now") }
     }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("End the cycle?") },
+        text = { Text("The rounds that bloomed are kept. The rest of the cycle won't start.") },
+        confirmButton = { TextButton({ confirm = false; FocusEngine.giveUp(ctx) }) { Text("End") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep going") } },
+    )
 }
 
 @Composable

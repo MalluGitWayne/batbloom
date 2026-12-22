@@ -49,7 +49,7 @@ fun StatsScreen(modifier: Modifier, header: @Composable () -> Unit) {
                     com.malluwayne.batbloom.plants.PlantCatalog.byId(plant), 0.25f, false, Modifier.fillMaxSize(), animate = false,
                 )
             }
-            Text("No sessions yet. Your focus time shows here after the first one.", color = Muted, textAlign = TextAlign.Center)
+            Empty("No sessions yet. Your focus time shows here after the first one.", "Grow a plant") { com.malluwayne.batbloom.Nav.tab.value = TabIds.FOCUS }
             return@Page
         }
 

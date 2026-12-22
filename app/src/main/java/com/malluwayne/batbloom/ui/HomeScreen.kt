@@ -166,8 +166,33 @@ private fun FocusCard(stats: com.malluwayne.batbloom.stats.StatsSummary) {
                 )
             }
         }
-        PrimaryButton(if (on) "Open session" else "Start focus") { Nav.tab.value = TabIds.FOCUS }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        when {
+            on -> PrimaryButton("Open session") { Nav.tab.value = TabIds.FOCUS }
+            live is FocusEngine.State.Finished -> PrimaryButton("See how it went") { Nav.tab.value = TabIds.FOCUS }
+            else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PrimaryButton("Start focus") { com.malluwayne.batbloom.Starter.startAndShow(ctx) }
+                // What it starts, and the way to change it.
+                androidx.compose.material3.TextButton({ Nav.tab.value = TabIds.FOCUS }) {
+                    Text(startLabel(), color = Muted, fontWeight = FontWeight.Normal, style = MaterialTheme.typography.bodySmall)
+                    Icon(Lucide.Right, "Change", tint = Muted, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
     }
+}
+
+/** What "Start" starts now, from the choices on the Focus tab. */
+@Composable
+internal fun startLabel(): String {
+    val p = BatbloomApp.instance.prefs
+    val minutes by p.minutes.collectAsState()
+    val tag by p.tag.collectAsState()
+    val subject by p.subject.collectAsState()
+    val pomodoro by p.pomodoro.collectAsState()
+    val stopwatch by p.stopwatch.collectAsState()
+    val plan by p.plan.collectAsState()
+    return com.malluwayne.batbloom.Starter.label(minutes, tag, subject, pomodoro, stopwatch, plan)
 }
 
 /** Home's cards, in their default order, with the names Settings shows. */

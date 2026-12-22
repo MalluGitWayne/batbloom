@@ -273,6 +273,15 @@ fun StepLine(label: String, value: String, canLess: Boolean = true, canMore: Boo
     }
 }
 
+/** A page with nothing on it yet: why, and the button that changes that. */
+@Composable
+fun Empty(text: String, action: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.l), Arrangement.spacedBy(Space.m), Alignment.CenterHorizontally) {
+        Text(text, color = Muted, textAlign = TextAlign.Center)
+        PrimaryButton(action, onClick = onClick)
+    }
+}
+
 /** A quiet explanation under a [Group] or a heading. */
 @Composable
 fun Note(text: String, color: Color = Muted) = Text(text, Modifier.fillMaxWidth(), color = color, style = MaterialTheme.typography.bodySmall)

@@ -155,6 +155,17 @@ object Starter {
         )
     }
 
+    /** Starts a session and shows it: one tap from Home or Exam. */
+    fun startAndShow(context: Context) {
+        fromPrefs(context)
+        Nav.tab.value = 0
+    }
+
+    /** What "Start" starts, in a few words: "25 min · Anatomy". */
+    fun label(minutes: Int, tag: String, subject: String, pomodoro: Boolean, stopwatch: Boolean, plan: com.malluwayne.batbloom.focus.PomodoroPlan): String {
+        val length = if (stopwatch) "Stopwatch" else if (pomodoro) "${plan.rounds} \u00D7 ${plan.focusMinutes} min" else "$minutes min"
+        return "$length \u00B7 " + if (tag == Tags.FMGE) subject.ifBlank { tag } else tag
+    }
 }
 
 /** Which tab is showing. Widgets and notifications switch tabs through this. */

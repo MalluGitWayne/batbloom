@@ -92,7 +92,7 @@ class FocusService : Service() {
                 askingUntil = 0
                 if (FocusEngine.isActive) showOngoing() else stop()
             } else when (val s = FocusEngine.state.value) {
-                is State.Running -> roundOver(s, success = false, reason = "gave up")
+                is State.Running -> if (s.sessionId >= 0 && Rules.canCancel(now() - s.startAt, s.round)) cancelled(s) else roundOver(s, success = false, reason = "gave up")
                 is State.Break -> finishAll(State.Finished(s.blooms > 0, s.request, s.request.plan?.focusMinutes ?: 0, null, s.blooms, s.request.plan?.rounds))
                 else -> stop()
             }
@@ -280,6 +280,21 @@ class FocusService : Service() {
             return
         }
         finishAll(State.Finished(success, r.request, minutes, reason, blooms, plan?.rounds))
+    }
+
+    /** Stopped within seconds of starting: as if it was never started. */
+    private fun cancelled(r: State.Running) {
+        LiveSessions.clear(this)
+        cancelAlarm()
+        NotificationManagerCompat.from(this).cancel(NOTIF_WARN)
+        Dnd.restore(this)
+        FocusEngine.state.value = State.Idle
+        app.appScope.launch {
+            app.repo.finishSession(r.sessionId, false, now(), "gave up")
+            app.repo.removeWilted(r.sessionId)
+            BloomWidget.refresh(app)
+        }
+        stop()
     }
 
     private fun finishAll(f: State.Finished) {

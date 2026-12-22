@@ -46,6 +46,9 @@ class SystemTest {
     private fun showing(title: String) = nm.activeNotifications.any { title in (it.notification.extras.getCharSequence("android.title") ?: "") }
     private fun shows(title: String): Boolean { repeat(40) { if (showing(title)) return true; Thread.sleep(50) }; return false }
 
+    /** Android takes a moment to remove them. */
+    private fun clear() { nm.cancelAll(); repeat(60) { if (nm.activeNotifications.isEmpty()) return; Thread.sleep(50) } }
+
     @Test fun aLostAlarmIsNoticedOnce() {
         val log = ReminderLog(SeparatePrefs(ctx), "t")
         try {
@@ -82,7 +85,7 @@ class SystemTest {
             ReminderLog.meds(ctx).set(at.toString(), System.currentTimeMillis() - 20 * 60_000)
             MedAlarms.remindMissed(ctx)
             assertTrue(shows("Lost med"))
-            nm.cancelAll()
+            clear()
             MedAlarms.remindMissed(ctx)
             assertFalse("only once", showing("Lost med"))
             // Logged meanwhile: nothing to say.
@@ -99,7 +102,10 @@ class SystemTest {
         val sp = ctx.getSharedPreferences("milestones", Context.MODE_PRIVATE)
         val quit = app.prefs.quitDate.value
         val time = app.prefs.quitTime.value
+        val settings = ctx.getSharedPreferences("batbloom", Context.MODE_PRIVATE)
+        val told = settings.getString("milestone_told", null)
         try {
+            settings.edit().remove("milestone_told").commit()
             // A quit day entered long after the fact: its old milestones stay quiet.
             app.prefs.setQuitTime(LocalTime.MIDNIGHT); app.prefs.setQuitDate(LocalDate.now().minusDays(15))
             assertFalse(showing("smoke-free!"))
@@ -107,12 +113,13 @@ class SystemTest {
             sp.edit().putLong("due", System.currentTimeMillis() - 60_000).commit()
             Reminders.scheduleMilestone(ctx)
             assertTrue(shows("2 weeks smoke-free!"))
-            nm.cancelAll()
+            clear()
             sp.edit().putLong("due", System.currentTimeMillis() - 60_000).commit()
             Reminders.scheduleMilestone(ctx)
             assertFalse(showing("smoke-free!"))
         } finally {
             app.prefs.setQuitTime(time); app.prefs.setQuitDate(quit)
+            settings.edit().putString("milestone_told", told).commit()
         }
     }
 

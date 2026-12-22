@@ -46,45 +46,40 @@ import kotlinx.coroutines.launch
 // Small pieces shared by the Meds screens: rows, chips, steppers and dialogs.
 
 @Composable
-internal fun ReminderSettingsDialog(onClose: () -> Unit) {
+internal fun RemindersPage(modifier: Modifier, onBack: () -> Unit) = SubPage("Reminders", "Medications", modifier, onBack = onBack) {
     val ctx = LocalContext.current
     val prefs = BatbloomApp.instance.prefs
     val reminders by prefs.reminders.collectAsState()
     val snooze by prefs.snoozeMinutes.collectAsState()
     val close by prefs.closeHours.collectAsState()
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Reminders") },
-        confirmButton = { TextButton(onClose) { Text("Done") } },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Medication reminders", Modifier.weight(1f))
-                    androidx.compose.material3.Switch(reminders, {
-                        prefs.setReminders(it); DoseAlarms.scheduleNext(ctx)
-                        BatbloomApp.instance.appScope.launch { com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(ctx) }
-                    })
-                }
-                Text("Until you log a dose it comes back every 30 minutes, for up to 3 hours. Swiping it away brings it back after the snooze time.", color = Muted, fontSize = Type.caption)
-                val roundup by prefs.roundup.collectAsState()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Evening round-up")
-                        Text("At 9 PM, anything from today still not logged", color = Muted, fontSize = Type.caption)
-                    }
-                    androidx.compose.material3.Switch(roundup, { prefs.setRoundup(it); com.malluwayne.batbloom.meds.MedAlarms.scheduleRoundup(ctx) })
-                }
-                if (!com.malluwayne.batbloom.ExactAlarms.allowed(ctx)) Text("Exact alarms are off, so reminders may be a few minutes late.", color = Muted, fontSize = Type.caption)
-                StepRow("Snooze (minutes)", snooze, 5, 60, 5) { prefs.setSnoozeMinutes(it) }
-                StepRow("Varenicline: skip a missed dose if the next is within (hours)", close, 1, 8, 1) { prefs.setCloseHours(it) }
-                var testSent by remember { mutableStateOf(false) }
-                TextButton({ com.malluwayne.batbloom.meds.MedAlarms.scheduleTest(ctx); testSent = true }, enabled = !testSent) {
-                    Text(if (testSent) "Test coming in 1 minute" else "Send a test reminder")
-                }
-                if (testSent) Text("Lock your phone and wait. If nothing arrives, check Settings › Permissions › Battery.", color = Muted, fontSize = Type.caption)
-            }
-        },
-    )
+    val roundup by prefs.roundup.collectAsState()
+    var testSent by remember { mutableStateOf(false) }
+    Group {
+        SwitchRow("Medication reminders", "Come back every 30 minutes, for up to 3 hours, until you log the dose", reminders) {
+            prefs.setReminders(it); DoseAlarms.scheduleNext(ctx)
+            BatbloomApp.instance.appScope.launch { com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(ctx) }
+        }
+        RowLine()
+        SwitchRow("Evening round-up", "At 9 PM, anything from today still not logged", roundup) {
+            prefs.setRoundup(it); com.malluwayne.batbloom.meds.MedAlarms.scheduleRoundup(ctx)
+        }
+        RowLine()
+        StepLine("Snooze", "$snooze min", snooze > 5, snooze < 60, { prefs.setSnoozeMinutes((snooze - 5).coerceAtLeast(5)) }) {
+            prefs.setSnoozeMinutes((snooze + 5).coerceAtMost(60))
+        }
+    }
+    Note("Swiping a reminder away brings it back after the snooze time.")
+    if (!com.malluwayne.batbloom.ExactAlarms.allowed(ctx)) Note("Exact alarms are off, so reminders may be a few minutes late.", Late)
+    SectionTitle("Varenicline")
+    Group {
+        StepLine("Skip a late dose when the next is within", "$close h", close > 1, close < 8, { prefs.setCloseHours(close - 1) }) { prefs.setCloseHours(close + 1) }
+    }
+    Group {
+        ActionRow(if (testSent) "Test coming in 1 minute" else "Send a test reminder", !testSent) {
+            com.malluwayne.batbloom.meds.MedAlarms.scheduleTest(ctx); testSent = true
+        }
+    }
+    if (testSent) Note("Lock your phone and wait. If nothing arrives, check Permissions in Settings.")
 }
 
 @Composable
@@ -93,19 +88,6 @@ fun StepRow(label: String, value: Int, min: Int, max: Int, step: Int, onChange: 
         Text(label, Modifier.weight(1f))
         Steps(label, "$value", value > min, value < max, { onChange((value - step).coerceAtLeast(min)) }) { onChange((value + step).coerceAtMost(max)) }
     }
-}
-
-@Composable
-internal fun Chip(label: String, primary: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (primary) MaterialTheme.colorScheme.onPrimary else Muted,
-        fontWeight = FontWeight.SemiBold, fontSize = Type.small,
-        modifier = Modifier
-            .background(if (primary) Accent else Color.Transparent, RoundedCornerShape(50))
-            .border(1.dp, if (primary) Accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-    )
 }
 
 @Composable
@@ -203,7 +185,7 @@ internal fun MonthDots(month: java.time.YearMonth, today: LocalDate, onDay: ((Lo
                                 s.taken >= s.due -> Accent to if (light) Color.White else Color(0xFF12112E)
                                 s.taken > 0 -> Late to if (light) Color.White else Color(0xFF2E2200)
                                 d == today -> track to MaterialTheme.colorScheme.onSurface
-                                else -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f) to Color.White
+                                else -> MaterialTheme.colorScheme.error to if (light) Color.White else Color(0xFF2A0A08)
                             }
                             Box(
                                 Modifier.size(32.dp).clip(CircleShape).background(bg, CircleShape)

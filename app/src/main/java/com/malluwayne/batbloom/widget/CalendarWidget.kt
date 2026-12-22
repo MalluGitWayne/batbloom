@@ -6,11 +6,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Bundle
 import android.widget.RemoteViews
@@ -21,7 +19,6 @@ import com.malluwayne.batbloom.data.SessionEntity
 import com.malluwayne.batbloom.data.Status
 import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.stats.Stats
-import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -30,6 +27,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlinx.coroutines.launch
 
 /** What one calendar month shows: how full each day is, days to flag, and the numbers beside it. */
 data class CalendarData(
@@ -37,11 +35,10 @@ data class CalendarData(
     val title: String,
     /** 0..1 per day; > 0 is drawn filled (stronger = fuller). Days of the current month (tests read these). */
     val level: Map<Int, Float>,
-    /** A day to ring in gold (the quit day), current month. */
+    /** A day to ring (the quit day), current month. */
     val special: Int? = null,
     /** Days to ring in red (slips), current month. */
     val slips: Set<Int> = emptySet(),
-    val fill: Int,
     /** Value and label pairs shown beside the grid (or as a footer when narrow). */
     val figures: List<Pair<String, String>>,
 )
@@ -62,7 +59,6 @@ object Calendars {
         return CalendarData(
             ym, "Study",
             byDay.mapValues { (_, m) -> lv(m) },
-            fill = 0xB9A3FF,
             figures = listOf(
                 "${byDay.size}" to (if (byDay.size == 1) "study day" else "study days"),
                 Rules.formatMinutes(inMonth.sumOf { it.plannedMinutes }) to "this month",
@@ -83,7 +79,7 @@ object Calendars {
     ): CalendarData {
         val ym = YearMonth.from(today)
         val name = ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
-        if (quit == null) return CalendarData(ym, "Smoke-free", emptyMap(), fill = 0x7FE3D0, figures = listOf("\u2013" to "set a quit day"))
+        if (quit == null) return CalendarData(ym, "Smoke-free", emptyMap(), figures = listOf("\u2013" to "set a quit day"))
         // Slips since quitting. "Restart from now" logs one in the same minute the new quit time starts: that one belongs
         // to the time before.
         val from = (quitStart ?: quit.atStartOfDay(zone)).plusMinutes(1).toInstant().toEpochMilli()
@@ -113,7 +109,7 @@ object Calendars {
             ym, "Smoke-free", level,
             special = if (YearMonth.from(quit) == ym) quit.dayOfMonth else null,
             slips = slipDays.filter { YearMonth.from(it) == ym }.map { it.dayOfMonth }.toSet(),
-            fill = 0x7FE3D0, figures = figures,
+            figures = figures,
         )
     }
 
@@ -134,11 +130,8 @@ object Calendars {
 
         val r = dp(24f)
         c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
-        paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), look.bgTop, look.bgBottom, Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
-        paint.shader = null
+        c.drawColor(look.background)
 
-        val fill = if (m.fill == 0x7FE3D0) look.smokeFill else look.studyFill
         val pad = dp(16f)
         val wide = wDp >= 230
         val ym = m.month
@@ -161,9 +154,9 @@ object Calendars {
         paint.textSize = min(dp(20f), cellH * 0.95f).coerceAtLeast(dp(14f))
         c.drawText(ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault()), left, top + dp(20f), paint)
         paint.textAlign = Paint.Align.RIGHT
-        paint.typeface = bold; paint.textSize = dp(12f)
-        paint.color = 0xFF000000.toInt() or fill
-        c.drawText(m.title.uppercase(), w - pad, top + dp(18f), paint)
+        paint.typeface = Typeface.DEFAULT; paint.textSize = dp(14f)
+        paint.color = look.muted
+        c.drawText(m.title, w - pad, top + dp(18f), paint)
 
         // Weekday letters
         paint.textAlign = Paint.Align.CENTER
@@ -185,7 +178,8 @@ object Calendars {
             val date = ym.atDay(day)
             paint.style = Paint.Style.FILL
             if (lv > 0f) {
-                paint.color = fill or ((lv.coerceIn(0f, 1f) * 255).toInt() shl 24)
+                // A full day is solid; less than the goal is a tint, stronger the closer it came.
+                paint.color = if (lv >= 1f) look.accent else (look.accent and 0xFFFFFF) or (((0.1f + 0.3f * lv.coerceIn(0f, 1f)) * 255).toInt() shl 24)
                 c.drawCircle(cx, cy, radius, paint)
             }
             fun ring(color: Int) {
@@ -193,16 +187,17 @@ object Calendars {
                 c.drawCircle(cx, cy, radius, paint); paint.style = Paint.Style.FILL
             }
             when {
-                day in m.slips -> ring(0xFFFF6B6B.toInt())
-                day == m.special -> ring(0xFFFFD27F.toInt())
-                date == today && lv <= 0f -> ring(look.todayRing)
+                day in m.slips -> ring(look.slip)
+                day == m.special -> ring(look.text)
+                date == today && lv <= 0f -> ring(look.muted)
             }
             paint.textSize = dayText
             paint.color = when {
-                lv > 0f -> look.onFill
+                lv >= 1f -> look.onAccent
+                lv > 0f -> look.text
                 date.isAfter(today) -> look.future
                 date == today -> look.text
-                else -> look.soft
+                else -> look.text
             }
             paint.typeface = if (lv > 0f || date == today) bold else Typeface.DEFAULT
             c.drawText("$day", cx, cy - (paint.descent() + paint.ascent()) / 2, paint)

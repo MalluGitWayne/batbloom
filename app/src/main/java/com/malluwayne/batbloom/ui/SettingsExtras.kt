@@ -1,40 +1,18 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package com.malluwayne.batbloom.ui
-
-import androidx.core.net.toUri
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,20 +22,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.core.net.toUri
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.data.Backup
-import com.malluwayne.batbloom.focus.Device
-import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.guard.Reminders
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun StudyReminderSection() {
@@ -67,28 +42,30 @@ fun StudyReminderSection() {
     val time by prefs.fmgeTime.collectAsState()
     var pick by remember { mutableStateOf(false) }
     val fmt = remember { DateTimeFormatter.ofPattern("h:mm a") }
-    SubSection("Daily reminder") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Remind me", Modifier.weight(1f))
-            Switch(on, { prefs.setFmgeReminder(it); Reminders.scheduleAll(ctx) })
-        }
-        if (on) OutlinedButton({ pick = true }) { Text("At ${fmt.format(time)}") }
+    // Inside the exam settings dialog, so plain rows rather than a group.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Daily reminder", Modifier.weight(1f))
+        if (on) TextButton({ pick = true }) { Text(fmt.format(time)) }
+        Switch(on, { prefs.setFmgeReminder(it); Reminders.scheduleAll(ctx) }, Modifier.semantics { contentDescription = "Daily reminder" })
     }
-    if (pick) {
-        val st = rememberTimePickerState(time.hour, time.minute, false)
-        AlertDialog(
-            onDismissRequest = { pick = false },
-            confirmButton = {
-                TextButton({ prefs.setFmgeTime(LocalTime.of(st.hour, st.minute)); Reminders.scheduleAll(ctx); pick = false }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pick = false }) { Text("Cancel") } },
-            text = { TimePicker(st) },
-        )
+    if (pick) TimeDialog(time, { pick = false }) { prefs.setFmgeTime(it); Reminders.scheduleAll(ctx) }
+}
+
+/** One line about the backups for the Settings list, and whether the last one failed. */
+fun backupSummary(ctx: android.content.Context): Pair<String, Boolean> {
+    val auto = com.malluwayne.batbloom.data.AutoBackup
+    val on = auto.enabled(ctx)
+    val last = auto.lastMs(ctx)
+    return when {
+        on && auto.lastError(ctx) != null -> "Last backup failed" to true
+        on && last > 0 -> "Weekly, last on ${DateTimeFormatter.ofPattern("d MMM").format(java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault()))}" to false
+        on -> "Weekly" to false
+        else -> "Only when you save one" to false
     }
 }
 
 @Composable
-fun BackupSection() {
+fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val app = BatbloomApp.instance
     val scope = rememberCoroutineScope()
@@ -134,69 +111,63 @@ fun BackupSection() {
         }
     }
 
-    SectionCard(
-        "Backup", icon = Lucide.Save,
-        subtitle = when {
-            autoError != null && autoOn -> "Last backup failed"
-            autoOn && last > 0 -> "Weekly · last " + java.time.format.DateTimeFormatter.ofPattern("d MMM")
-                .format(java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault()))
-            autoOn -> "Weekly"
-            else -> "Manual only"
-        },
-        subtitleColor = if (autoError != null && autoOn) MaterialTheme.colorScheme.error else null,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Weekly automatic backup", Modifier.weight(1f))
-            Switch(autoOn, { on ->
+    val runNow: () -> Unit = {
+        scope.launch {
+            withContext(Dispatchers.IO) { auto.runNow(ctx) }
+            last = auto.lastMs(ctx); autoError = auto.lastError(ctx)
+        }
+    }
+    // Share, then Drive (or mail, a chat): Android can't hand Drive over as a folder for the weekly backup.
+    val share: () -> Unit = {
+        scope.launch {
+            runCatching {
+                val file = withContext(Dispatchers.IO) {
+                    val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
+                    java.io.File(dir, "batbloom-backup-${LocalDate.now()}.json").apply { writeText(Backup.toJson(Backup.collect(ctx, app.db))) }
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.share", file)
+                ctx.startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("application/json")
+                        .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    "Save the backup to…",
+                ))
+            }.onFailure { message = "Couldn't share the backup: ${it.message}" }
+        }
+    }
+
+    SubPage("Backup", "Settings", modifier, onBack = onBack) {
+        Group {
+            val fmt = remember { DateTimeFormatter.ofPattern("EEE d MMM, h:mm a") }
+            SwitchRow(
+                "Weekly backup",
+                when {
+                    !autoOn -> "Saves a copy to a folder you choose"
+                    last > 0 -> "Last on ${fmt.format(java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault()))}"
+                    else -> "No backup yet"
+                },
+                autoOn,
+            ) { on ->
                 if (on && auto.folder(ctx) == null) pickFolder.launch(null)
                 else { auto.setEnabled(ctx, on); autoOn = on; Reminders.scheduleAll(ctx) }
-            })
-        }
-        if (autoOn) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Folder", Modifier.weight(1f), color = Muted)
-                TextButton({ pickFolder.launch(null) }) { Text((folderName ?: "Choose") + "  \u203A") }
             }
-            val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, h:mm a") }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (last > 0) "Last: " + fmt.format(java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault())) else "No backup yet",
-                    Modifier.weight(1f), color = Muted, fontSize = Type.small,
-                )
-                TextButton({
-                    scope.launch {
-                        withContext(Dispatchers.IO) { auto.runNow(ctx) }
-                        last = auto.lastMs(ctx); autoError = auto.lastError(ctx)
-                    }
-                }) { Text("Back up now") }
+            if (autoOn) {
+                RowLine()
+                ValueRow("Folder", folderName ?: "Choose") { pickFolder.launch(null) }
+                RowLine()
+                ActionRow("Back up now", onClick = runNow)
             }
-            autoError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = Type.small) }
         }
-        SubSection("Manual") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ save.launch("batbloom-backup-${LocalDate.now()}.json") }) { Text("Save file") }
-                OutlinedButton({ open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Restore") }
-                // Share › Drive (or mail, a chat): Android can't hand Drive over as a folder for the weekly backup.
-                TextButton({
-                    scope.launch {
-                        runCatching {
-                            val file = withContext(Dispatchers.IO) {
-                                val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
-                                java.io.File(dir, "batbloom-backup-${LocalDate.now()}.json").apply { writeText(Backup.toJson(Backup.collect(ctx, app.db))) }
-                            }
-                            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.share", file)
-                            ctx.startActivity(android.content.Intent.createChooser(
-                                android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/json")
-                                    .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                "Save the backup to…",
-                            ))
-                        }.onFailure { message = "Couldn't share the backup: ${it.message}" }
-                    }
-                }) { Text("Share") }
-            }
-            Text("To keep a copy in Google Drive, tap Share and pick Drive.", color = Muted, fontSize = Type.caption)
+        autoError?.takeIf { autoOn }?.let { Note(it, MaterialTheme.colorScheme.error) }
+        SectionTitle("Your own copy")
+        Group {
+            ActionRow("Save to a file") { save.launch("batbloom-backup-${LocalDate.now()}.json") }
+            RowLine()
+            ActionRow("Share", onClick = share)
+            RowLine()
+            ActionRow("Restore from a file") { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
         }
-        message?.let { Text(it, fontSize = Type.small, color = Accent) }
+        Note("To keep a copy in Google Drive, tap Share and pick Drive.")
+        message?.let { Note(it, MaterialTheme.colorScheme.onSurface) }
     }
 
     pendingRestore?.let { b ->
@@ -249,25 +220,15 @@ fun askToRunFreely(ctx: android.content.Context) {
     runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, ("package:${ctx.packageName}").toUri())) }
 }
 
-@SuppressLint("BatteryLife")
-@Composable
-fun BackgroundSection(refreshKey: Long) {
-    val ctx = LocalContext.current
-    val unrestricted = remember(refreshKey) { ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName) }
+/** Some phone makers stop apps in the background in their own way: where to change that, or null. */
+fun batteryTip(): String? {
     val maker = Build.MANUFACTURER.lowercase()
-    SubSection("Battery") {
-        StatusRow("Run freely in the background", unrestricted, "Allow") { askToRunFreely(ctx) }
-        val tip = when {
-            listOf("oneplus", "oppo", "realme").any { it in maker } ->
-                "On ${Build.MANUFACTURER}: App info › Battery › allow background activity and auto-launch, and lock Batbloom in Recents."
-            listOf("xiaomi", "redmi", "poco").any { it in maker } -> "On Xiaomi: App info › Autostart on, and Battery saver › No restrictions."
-            listOf("samsung").any { it in maker } -> "On Samsung: Battery › Background usage limits › add Batbloom to Never sleeping apps."
-            listOf("vivo", "iqoo").any { it in maker } -> "On vivo: allow Autostart and High background power consumption for Batbloom."
-            else -> null
-        }
-        tip?.let { Text(it, fontSize = Type.small) }
-        CardLink({
-            openSystemScreen(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:${ctx.packageName}").toUri()))
-        }) { Text("Open app info") }
+    return when {
+        listOf("oneplus", "oppo", "realme").any { it in maker } ->
+            "On ${Build.MANUFACTURER}: App info › Battery › allow background activity and auto-launch, and lock Batbloom in Recents."
+        listOf("xiaomi", "redmi", "poco").any { it in maker } -> "On Xiaomi: App info › Autostart on, and Battery saver › No restrictions."
+        listOf("samsung").any { it in maker } -> "On Samsung: Battery › Background usage limits › add Batbloom to Never sleeping apps."
+        listOf("vivo", "iqoo").any { it in maker } -> "On vivo: allow Autostart and High background power consumption for Batbloom."
+        else -> null
     }
 }

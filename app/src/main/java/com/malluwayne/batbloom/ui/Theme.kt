@@ -1,9 +1,9 @@
 package com.malluwayne.batbloom.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,14 +20,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -181,9 +177,6 @@ private val shapes = androidx.compose.material3.Shapes(
     large = RoundedCornerShape(Radius.large), extraLarge = RoundedCornerShape(Radius.large),
 )
 
-/** Inside Settings, titled cards fold up so the screen is a tidy list of sections. */
-val LocalCollapsibleCards = androidx.compose.runtime.staticCompositionLocalOf { false }
-
 @Composable
 fun BatbloomTheme(palette: Palette = DarkPalette, content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
@@ -193,55 +186,18 @@ fun BatbloomTheme(palette: Palette = DarkPalette, content: @Composable () -> Uni
     }
 }
 
-// The title comes first so every call can read SectionCard("Title") { … }.
+/** A card with an optional title. */
 @Suppress("ModifierParameter")
 @Composable
-fun SectionCard(
-    title: String? = null,
-    modifier: Modifier = Modifier,
-    container: Color = MaterialTheme.colorScheme.surfaceContainer,
-    /** One line under the title (Settings shows what's inside a folded section here). */
-    subtitle: String? = null,
-    subtitleColor: Color? = null,
-    /** An outline icon before the title. */
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val collapsible = title != null && LocalCollapsibleCards.current
-    val open = if (collapsible) OpenSections.open[title] ?: false else true
+fun SectionCard(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
-        modifier = modifier.fillMaxWidth().animateContentSize(),
-        shape = RoundedCornerShape(Radius.large),
-        colors = CardDefaults.cardColors(containerColor = container),
+        modifier.fillMaxWidth(), shape = RoundedCornerShape(Radius.large),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (title != null) Row(
-                Modifier.fillMaxWidth().then(if (collapsible) Modifier.clickable { OpenSections.open[title!!] = !open } else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (icon != null) androidx.compose.material3.Icon(icon, null, tint = Muted, modifier = Modifier.padding(end = 12.dp).size(24.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    if (subtitle != null && !(collapsible && open)) Text(subtitle, color = subtitleColor ?: Muted, fontSize = Type.small, maxLines = 1)
-                }
-                if (collapsible) {
-                    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "chev")
-                    androidx.compose.material3.Icon(
-                        Lucide.Down, contentDescription = if (open) "Collapse" else "Expand",
-                        tint = Muted, modifier = Modifier.rotate(turn),
-                    )
-                }
-            }
-            if (open) content()
+        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (title != null) Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            content()
         }
-    }
-}
-
-@Composable
-fun LabeledRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), color = Muted)
-        Text(value, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -268,62 +224,9 @@ fun clock(ms: Long): String {
 
 fun rupees(v: Double): String = "₹" + "%,.0f".format(v)
 
-/** A small row of pill-shaped tabs. */
-@Composable
-fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainer).padding(3.dp),
-    ) {
-        labels.forEachIndexed { i, l ->
-            Text(
-                l, fontSize = Type.small,
-                color = if (i == selected) MaterialTheme.colorScheme.onSurface else Muted,
-                fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                    .background(if (i == selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
-                    .clickable { onSelect(i) }.padding(horizontal = 14.dp, vertical = 6.dp),
-            )
-        }
-    }
-}
-
-/** A titled part of a settings group: a thin line above, a small coloured heading. */
-@Composable
-fun SubSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
-        Text(title, color = Accent, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
-        content()
-    }
-}
-
-/** A status row: label, then a quiet "On" or a small fix button. */
-@Composable
-fun StatusRow(label: String, ok: Boolean, fixLabel: String, onFix: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        if (ok) Text("On", color = Muted)
-        else androidx.compose.material3.FilledTonalButton(onFix) { Text(fixLabel, fontSize = Type.small) }
-    }
-}
-
 /** Behind plant pictures: the night, in every theme, so pale petals stay visible. */
 @Composable
 fun Modifier.plantTile(): Modifier = this.background(com.malluwayne.batbloom.plants.NightColor)
-
-/** Which titled Settings and Quit sections are open, kept while the app runs. */
-object OpenSections {
-    val open = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
-}
-
-/** The header of a summary card: a small icon and the name. */
-@Composable
-fun CardHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Icon(icon, null, tint = Muted, modifier = Modifier.size(16.dp))
-        Text(title, color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
-    }
-}
 
 /**
  * Goes up each time the screen comes back to the front: permission and battery checks re-run after you return

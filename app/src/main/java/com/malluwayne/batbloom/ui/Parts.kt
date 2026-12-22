@@ -18,14 +18,24 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +50,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
 
 // The building blocks every screen shares.
 
@@ -66,6 +80,10 @@ fun PrimaryButton(label: String, modifier: Modifier = Modifier, enabled: Boolean
     }
 }
 
+/** Whether the phone's text size is so large that things side by side should go under each other. */
+@Composable
+fun bigText(): Boolean = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+
 /** Two to four choices side by side, one of them chosen. */
 @Composable
 fun Segments(labels: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
@@ -83,7 +101,7 @@ fun Segments(labels: List<String>, selected: Int, modifier: Modifier = Modifier,
         }
     }
     // With very large text the words no longer fit side by side, so they go under each other.
-    if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) Column(box) { labels.forEachIndexed { i, l -> item(i, l, Modifier.fillMaxWidth()) } }
+    if (bigText()) Column(box) { labels.forEachIndexed { i, l -> item(i, l, Modifier.fillMaxWidth()) } }
     else Row(box) { labels.forEachIndexed { i, l -> item(i, l, Modifier.weight(1f)) } }
 }
 
@@ -130,16 +148,36 @@ fun ChoiceRow(label: String, chosen: Boolean, inset: Dp = Space.m, onClick: () -
     }
 }
 
-/** A page opened from a tab: the way back, its name, then its content. */
+/** A page opened from a tab: the way back, its name, then its content. [art] is a picture beside the name. */
 @Composable
-fun SubPage(title: String, from: String, modifier: Modifier = Modifier, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun SubPage(
+    title: String, from: String, modifier: Modifier = Modifier, subtitle: String? = null, art: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit,
+) {
     BackHandler(onBack = onBack)
     Page(modifier, gap = Space.m) {
-        Column(Modifier.fillMaxWidth()) {
-            BackLink(from, onBack)
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-        }
+        SubHeader(title, from, subtitle, art, actions, onBack)
         content()
+    }
+}
+
+/** The top of a [SubPage], also for pages that scroll in their own way (long lists, the garden). */
+@Composable
+fun SubHeader(
+    title: String, from: String, subtitle: String? = null, art: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, onBack: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { BackLink(from, onBack) }
+            actions()
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                if (!subtitle.isNullOrBlank()) Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            art?.invoke()
+        }
     }
 }
 
@@ -155,13 +193,14 @@ fun ScreenHeader(title: String, subtitle: String, actions: @Composable RowScope.
     }
 }
 
-/** One line of a [Group] that opens something: name, one line about it, and its main figure. */
+/** One line of a [Group] that opens something (or, without [onClick], just says it): name, one line about it, and its main figure. */
 @Composable
 fun NavRow(
-    title: String, subtitle: String? = null, value: String? = null, icon: ImageVector? = null, subtitleColor: Color = Muted, onClick: () -> Unit,
+    title: String, subtitle: String? = null, value: String? = null, icon: ImageVector? = null, subtitleColor: Color = Muted, onClick: (() -> Unit)?,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(start = Space.m, end = Space.s, top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .heightIn(min = 56.dp).padding(start = Space.m, end = if (onClick != null) Space.s else Space.m, top = 12.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, tint = Muted, modifier = Modifier.padding(end = Space.s).size(24.dp))
@@ -170,7 +209,7 @@ fun NavRow(
             if (!subtitle.isNullOrBlank()) Text(subtitle, color = subtitleColor, style = MaterialTheme.typography.bodySmall)
         }
         if (value != null) Text(value, fontWeight = FontWeight.SemiBold)
-        Chevron()
+        if (onClick != null) Chevron()
     }
 }
 
@@ -196,4 +235,71 @@ fun Steps(label: String, value: String, canLess: Boolean = true, canMore: Boolea
         Text(value, Modifier.widthIn(min = 48.dp), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         IconButton(onMore, enabled = canMore) { Icon(Lucide.Plus, "More, $label") }
     }
+}
+
+/** One line of a [Group] with a switch; the whole line can be tapped. */
+@Composable
+fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 56.dp).padding(horizontal = Space.m, vertical = Space.s),
+        horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked, null)
+    }
+}
+
+/** One line of a [Group] that does something here, instead of opening a page. */
+@Composable
+fun ActionRow(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = Space.m, vertical = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { Text(label, color = if (enabled) Accent else Muted, fontWeight = FontWeight.SemiBold) }
+}
+
+/** One line of a [Group] with a number to turn up or down. */
+@Composable
+fun StepLine(label: String, value: String, canLess: Boolean = true, canMore: Boolean = true, onLess: () -> Unit, onMore: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = Space.m, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Steps(label, value, canLess, canMore, onLess, onMore)
+    }
+}
+
+/** A quiet explanation under a [Group] or a heading. */
+@Composable
+fun Note(text: String, color: Color = Muted) = Text(text, Modifier.fillMaxWidth(), color = color, style = MaterialTheme.typography.bodySmall)
+
+/** Asks for a time of day. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeDialog(start: LocalTime, onClose: () -> Unit, onPick: (LocalTime) -> Unit) {
+    val st = rememberTimePickerState(start.hour, start.minute, false)
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton({ onPick(LocalTime.of(st.hour, st.minute)); onClose() }) { Text("OK") } },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+        text = { TimePicker(st) },
+    )
+}
+
+/** Asks for a day. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateDialog(start: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+    val st = rememberDatePickerState(start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onClose,
+        confirmButton = {
+            TextButton({
+                st.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+                onClose()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+    ) { DatePicker(st) }
 }

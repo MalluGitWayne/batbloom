@@ -57,12 +57,40 @@ class WidgetRenderTest {
         }
     }
 
+    /** The main widget with a dose due: both buttons fit at the lowest height that shows both. */
+    @Test fun bloomWidgetFitsBothButtons() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val out = File(ctx.getExternalFilesDir(null), "widgets").apply { mkdirs() }
+        val dm = ctx.resources.displayMetrics
+        for ((name, look) in listOf("dark" to WidgetLook.Dark, "light" to WidgetLook.Light)) for ((hDp, dose) in listOf(192 to true, 230 to false)) {
+            val root = android.view.LayoutInflater.from(ctx).inflate(if (look.light) R.layout.widget_bloom_light else R.layout.widget_bloom, null)
+            fun text(id: Int, s: String) = root.findViewById<android.widget.TextView>(id).apply { text = s; visibility = android.view.View.VISIBLE }
+            text(R.id.w_title, "Focused today"); text(R.id.w_main, "1h 40m"); val focus = text(R.id.w_focus, "Focus 50m")
+            if (dose) {
+                text(R.id.w_dose, "Took Metformin")
+                focus.setBackgroundResource(if (look.light) R.drawable.widget_btn_quiet_light else R.drawable.widget_btn_quiet); focus.setTextColor(look.text)
+                root.findViewById<android.view.View>(R.id.w_sub).visibility = android.view.View.GONE
+            } else text(R.id.w_sub, "Streak 20 days · 1 bloom today\nMeds 1 of 4 taken today\nFMGE 50m of 4h 00m")
+            val bottom = hDp - 60f - if (dose) 52f else 0f
+            val side = (bottom - 16f).coerceIn(56f, 330 * 0.46f)
+            val art = BloomWidget.paint(ctx, 330, hDp, 24f, floatArrayOf(330 * 0.72f - side / 2, bottom - side, 330 * 0.72f + side / 2, bottom), "moonflower", 0.8f, false, emptyList(), 0f, look)
+            root.findViewById<android.widget.ImageView>(R.id.w_art).setImageBitmap(art)
+            val w = (330 * dm.density).toInt(); val h = (hDp * dm.density).toInt()
+            fun exactly(v: Int) = android.view.View.MeasureSpec.makeMeasureSpec(v, android.view.View.MeasureSpec.EXACTLY)
+            root.measure(exactly(w), exactly(h)); root.layout(0, 0, w, h)
+            org.junit.Assert.assertTrue("button cut off at ${hDp}dp", focus.height >= (43 * dm.density).toInt())
+            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            root.draw(android.graphics.Canvas(bmp))
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, File(out, "main_${name}_$hDp.png").outputStream())
+        }
+    }
+
     /** The dose button with a long label at a narrow widget width: it must stay on one line, ending in "…". */
     @Test fun doseButtonLongLabel() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val out = File(ctx.getExternalFilesDir(null), "widgets").apply { mkdirs() }
         val dm = ctx.resources.displayMetrics
-        for ((dp, label) in listOf(250 to "✓  Took Vitamin D3 Cholecalciferol +2", 180 to "✓  Took Metformin +1")) {
+        for ((dp, label) in listOf(250 to "Took Vitamin D3 Cholecalciferol +2", 180 to "Took Metformin +1")) {
             val root = android.view.LayoutInflater.from(ctx).inflate(R.layout.widget_bloom, null)
             val dose = root.findViewById<android.widget.TextView>(R.id.w_dose)
             dose.text = label

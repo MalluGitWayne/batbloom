@@ -26,16 +26,16 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            tools:text="Batbloom · today"
-            android:textColor="#6A4FD6"
-            android:textSize="13sp" />
+            tools:text="Focused today"
+            android:textColor="#5A5A60"
+            android:textSize="14sp" />
 
         <Chronometer
             android:id="@+id/w_timer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#1A1B2E"
-            android:textSize="32sp"
+            android:textColor="#1C1C1E"
+            android:textSize="34sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -44,9 +44,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            tools:text="0m focused"
-            android:textColor="#1A1B2E"
-            android:textSize="28sp"
+            tools:text="50m"
+            android:textColor="#1C1C1E"
+            android:textSize="34sp"
             android:textStyle="bold" />
 
         <TextView
@@ -56,7 +56,7 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="3"
-            android:textColor="#3E4157"
+            android:textColor="#48484A"
             android:textSize="12sp" />
 
         <Space
@@ -67,16 +67,16 @@
         <TextView
             android:id="@+id/w_dose"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="44dp"
             android:layout_marginBottom="8dp"
-            android:background="@drawable/widget_btn_teal"
+            android:background="@drawable/widget_btn_light"
             android:gravity="center"
             tools:text="Took morning dose"
             android:maxLines="1"
             android:ellipsize="end"
             android:paddingHorizontal="12dp"
-            android:textColor="#00332C"
-            android:textSize="13sp"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -88,13 +88,13 @@
             <TextView
                 android:id="@+id/w_focus"
                 android:layout_width="0dp"
-                android:layout_height="38dp"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/widget_btn_light"
                 android:gravity="center"
                 tools:text="Focus"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>

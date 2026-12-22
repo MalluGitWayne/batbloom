@@ -1,37 +1,38 @@
-@file:OptIn(ExperimentalFoundationApi::class)
-
 package com.malluwayne.batbloom.ui
 
-import com.malluwayne.batbloom.focus.Rules
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,9 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Nav
 import com.malluwayne.batbloom.data.Status
+import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.plants.PlantArt
 import com.malluwayne.batbloom.plants.PlantCatalog
 import com.malluwayne.batbloom.stats.Stats
@@ -52,9 +54,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.launch
 
 @Composable
-fun GardenScreen(modifier: Modifier) {
+fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
     val sessions by BatbloomApp.instance.repo.sessions.collectAsState(emptyList())
     var filter by rememberSaveable { mutableIntStateOf(0) }
     val zone = ZoneId.systemDefault()
@@ -66,7 +69,7 @@ fun GardenScreen(modifier: Modifier) {
             when (filter) { 1 -> d == today; 2 -> !d.isBefore(weekStart); else -> true }
         }
     }
-    val fmt = remember { DateTimeFormatter.ofPattern("d MMM, HH:mm") }
+    val fmt = remember { DateTimeFormatter.ofPattern("d MMM, h:mm a") }
     var confirmClear by remember { mutableStateOf<Int?>(null) }
     var removeOne by remember { mutableStateOf<Long?>(null) }
     var mistake by remember { mutableStateOf<com.malluwayne.batbloom.data.SessionEntity?>(null) }
@@ -124,70 +127,79 @@ fun GardenScreen(modifier: Modifier) {
             },
         )
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
-        modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val blooms = shown.count { it.status == Status.DONE }
-                val wilted = sessions.count { it.status == Status.FAILED }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("$blooms bloomed · ${shown.size - blooms} wilted", color = Muted, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.TextButton({ addPast = true }) { Text("+ Add") }
-                    if (wilted > 0) androidx.compose.material3.TextButton({ confirmClear = wilted }) { Text("Clear wilted") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All", "Today", "This week").forEachIndexed { i, l -> FilterChip(filter == i, { filter = i }, { Text(l) }) }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(if (bigText()) 150.dp else 104.dp),
+            modifier = Modifier.widthIn(max = ContentWidth + Space.xl).fillMaxSize(),
+            contentPadding = PaddingValues(Space.m),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) { header() }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    val blooms = shown.count { it.status == Status.DONE }
+                    val wilted = sessions.count { it.status == Status.FAILED }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$blooms bloomed · ${shown.size - blooms} wilted", color = Muted, modifier = Modifier.weight(1f))
+                        Box {
+                            var menu by remember { mutableStateOf(false) }
+                            IconButton({ menu = true }) { Icon(Lucide.More, "More") }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Add a session") }, { menu = false; addPast = true })
+                                if (wilted > 0) DropdownMenuItem({ Text("Clear wilted plants") }, { menu = false; confirmClear = wilted })
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        listOf("All", "Today", "This week").forEachIndexed { i, l -> ChoiceChip(l, filter == i) { filter = i } }
+                    }
                 }
             }
-        }
-        if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text(
-                "No plants yet.",
-                color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp),
-            )
-        }
-        items(shown, key = { it.id }) { s ->
-            val ok = s.status == Status.DONE
-            Column(
-                Modifier.clip(RoundedCornerShape(Radius.medium)).background(Panel)
-                    .combinedClickable(
-                        onClick = { if (!ok && s.failReason == "interrupted") mistake = s },
-                        onLongClick = { if (!ok) { if (s.failReason == "interrupted") mistake = s else removeOne = s.id } },
+            if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    when (filter) { 1 -> "No plants today."; 2 -> "No plants this week."; else -> "No plants yet. Finish a focus session to grow your first." },
+                    color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(Space.xl),
+                )
+            }
+            items(shown, key = { it.id }) { s ->
+                val ok = s.status == Status.DONE
+                val cutOff = !ok && s.failReason == "interrupted"
+                Column(
+                    // A wilted plant can be tapped: to count a session that was cut off, or to remove it.
+                    Modifier.clip(RoundedCornerShape(Radius.medium))
+                        .then(if (ok) Modifier else Modifier.clickable { if (cutOff) mistake = s else removeOne = s.id }),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(Radius.medium)).plantTile()) {
+                        PlantArt(PlantCatalog.byId(s.plantId), 1f, !ok, Modifier.fillMaxSize().padding(Space.xs), animate = false)
+                    }
+                    Text(
+                        "${s.plannedMinutes}m · ${s.subject ?: s.tag}", Modifier.padding(top = Space.xs),
+                        fontSize = Type.caption, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    .padding(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(Radius.medium)).plantTile()) {
-                    PlantArt(PlantCatalog.byId(s.plantId), 1f, !ok, Modifier.fillMaxSize(), animate = false)
+                    Text(fmt.format(java.time.Instant.ofEpochMilli(s.startedAt).atZone(zone)), fontSize = Type.caption, color = Muted, textAlign = TextAlign.Center)
+                    if (cutOff) Text("Cut off, tap to fix", fontSize = Type.caption, color = Late, textAlign = TextAlign.Center)
                 }
-                Text("${s.plannedMinutes}m · ${s.tag}", fontSize = Type.caption, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                s.subject?.let { Text(it, fontSize = Type.caption, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Text(fmt.format(java.time.Instant.ofEpochMilli(s.startedAt).atZone(zone)), fontSize = Type.caption, color = Muted)
-                if (!ok && s.failReason == "interrupted") Text("Cut off \u00B7 tap to fix", fontSize = Type.caption, color = Late)
             }
         }
     }
 }
 
-/** Garden and Stats share one tab, switched at the top. */
+/** The garden, its numbers and the awards: three views of one page. */
 @Composable
 fun GardenTab(modifier: Modifier) {
-    val sub by com.malluwayne.batbloom.Nav.garden.collectAsState()
-    Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(listOf("Garden", "Stats", "Awards").getOrElse(sub) { "Garden" }, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-            PillTabs(listOf("Garden", "Stats", "Awards"), sub) { com.malluwayne.batbloom.Nav.garden.value = it }
+    val sub by Nav.garden.collectAsState()
+    val header: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            SubHeader("Garden", "Home") { Nav.tab.value = TabIds.HOME }
+            Segments(listOf("Plants", "Stats", "Awards"), sub) { Nav.garden.value = it }
         }
-        when (sub) {
-            1 -> StatsScreen(Modifier.weight(1f))
-            2 -> AchievementsScreen(Modifier.weight(1f))
-            else -> GardenScreen(Modifier.weight(1f))
-        }
+    }
+    when (sub) {
+        1 -> StatsScreen(modifier, header)
+        2 -> AchievementsScreen(modifier, header)
+        else -> GardenScreen(modifier, header)
     }
 }
 
@@ -195,7 +207,6 @@ fun GardenTab(modifier: Modifier) {
  * Adds a session you did without the timer (you forgot to start it): how long, what on, and when it ended. It's
  * saved as a normal bloom, so it counts in your stats, streak and garden.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AddPastSessionDialog(onClose: () -> Unit) {
     val app = BatbloomApp.instance
@@ -218,24 +229,19 @@ fun AddPastSessionDialog(onClose: () -> Unit) {
         onDismissRequest = onClose,
         title = { Text("Add a session") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("For focus time you did without starting the timer.", color = Muted, fontSize = Type.small)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                Note("For focus time you did without starting the timer.")
                 StepRow("Minutes", minutes, Rules.MIN_MINUTES, Rules.STOPWATCH_MAX_MINUTES, 5) { minutes = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("What", Modifier.weight(1f), fontSize = Type.small)
-                    androidx.compose.material3.TextButton({ pickWhat = true }) { Text("$what  \u203A") }
+                    Text("Focus on", Modifier.weight(1f))
+                    TextButton({ pickWhat = true }) { Text(what) }
                 }
+                Segments(listOf("Today", "Yesterday"), if (yesterday) 1 else 0) { yesterday = it == 1 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ended", Modifier.weight(1f), fontSize = Type.small)
-                    FilterChip(!yesterday, { yesterday = false }, { Text("Today") })
-                    androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp))
-                    FilterChip(yesterday, { yesterday = true }, { Text("Yesterday") })
+                    Text("Ended at", Modifier.weight(1f))
+                    TextButton({ pickTime = true }) { Text(tf.format(time)) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("at", Modifier.weight(1f), fontSize = Type.small)
-                    androidx.compose.material3.TextButton({ pickTime = true }) { Text(tf.format(time)) }
-                }
-                if (future) Text("That time hasn't come yet today.", color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = Type.caption)
+                if (future) Text("That time hasn't come yet today.", color = MaterialTheme.colorScheme.error, fontSize = Type.small)
             }
         },
         confirmButton = {
@@ -252,13 +258,5 @@ fun AddPastSessionDialog(onClose: () -> Unit) {
         dismissButton = { TextButton(onClose) { Text("Cancel") } },
     )
     if (pickWhat) FocusOnDialog { pickWhat = false }
-    if (pickTime) {
-        val st = androidx.compose.material3.rememberTimePickerState(time.hour, time.minute, false)
-        AlertDialog(
-            onDismissRequest = { pickTime = false },
-            confirmButton = { TextButton({ time = java.time.LocalTime.of(st.hour, st.minute); pickTime = false }) { Text("OK") } },
-            dismissButton = { TextButton({ pickTime = false }) { Text("Cancel") } },
-            text = { androidx.compose.material3.TimePicker(st) },
-        )
-    }
+    if (pickTime) TimeDialog(time, { pickTime = false }) { time = it }
 }

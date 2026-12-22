@@ -1,20 +1,20 @@
 package com.malluwayne.batbloom.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -30,11 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
@@ -72,34 +70,29 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
     val shown = if (filter == null) all else all.filter { it.name == filter }
     val byName = remember(meds) { meds.associateBy { it.name } }
 
-    Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            BackLink("Medications", onBack)
-            Spacer(Modifier.weight(1f))
-            TextButton({ shareCsv(ctx, shown) }, enabled = shown.isNotEmpty()) { Text("Share") }
-        }
+    BackHandler(onBack = onBack)
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.widthIn(max = ContentWidth + Space.xl).fillMaxSize(),
+            contentPadding = PaddingValues(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             item {
-                Text("History", style = MaterialTheme.typography.headlineMedium)
                 val (taken, due) = remember(meds, schedule, all, filter, today) {
                     MedHistory.adherence(meds, schedule, all, today.minusDays(29), java.time.LocalDateTime.now(zone), zone, filter)
                 }
-                Text(
-                    if (due > 0) "Last 30 days: ${taken * 100 / due}% of scheduled doses taken" else "Every dose you log shows here",
-                    color = Muted, fontSize = Type.small,
+                SubHeader(
+                    "History", "Medications", if (due > 0) "Last 30 days: ${taken * 100 / due}% of scheduled doses taken" else "Every dose you log shows here",
+                    actions = { TextButton({ shareCsv(ctx, shown) }, enabled = shown.isNotEmpty()) { Text("Share") } }, onBack = onBack,
                 )
             }
             if (names.size > 1) item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("All", filter == null) { filter = null }
-                    names.forEach { n -> Chip(n, filter == n) { filter = if (filter == n) null else n } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    ChoiceChip("All", filter == null) { filter = null }
+                    names.forEach { n -> ChoiceChip(n, filter == n) { filter = if (filter == n) null else n } }
                 }
             }
             if (shown.isEmpty()) item {
-                SectionCard { Text("Nothing logged in the last $days days.", color = Muted) }
+                Text("Nothing logged in the last $days days.", Modifier.padding(vertical = Space.l), color = Muted)
             }
             shown.groupBy { it.day }.forEach { (day, entries) ->
                 item(key = day.toString()) {
@@ -117,7 +110,6 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
             if (logs.isNotEmpty() || course.isNotEmpty()) item {
                 TextButton({ days += 90 }, Modifier.fillMaxWidth()) { Text("Show older") }
             }
-            item { Spacer(Modifier.height(16.dp)) }
         }
     }
 }
@@ -136,7 +128,7 @@ internal fun HistoryRow(e: HistoryEntry, med: MedEntity?, showArt: Boolean = tru
         Column(Modifier.weight(1f)) {
             // In a single medication's day view the name is already known: the dose leads instead.
             if (showArt) Text(e.name, fontWeight = FontWeight.SemiBold, color = if (taken) MaterialTheme.colorScheme.onSurface else Muted)
-            Text(e.detail, color = if (showArt) Muted else MaterialTheme.colorScheme.onSurface, fontSize = if (showArt) 12.sp else 14.sp)
+            Text(e.detail, color = if (showArt) Muted else MaterialTheme.colorScheme.onSurface, fontSize = Type.small)
             val late = e.minutesLate
             when {
                 !taken -> Text("Skipped" + (e.scheduled?.let { " · ${hTime.format(it)} dose" } ?: ""), color = Muted, fontSize = Type.caption)
@@ -155,7 +147,7 @@ internal fun HistoryRow(e: HistoryEntry, med: MedEntity?, showArt: Boolean = tru
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (taken) Lucide.Check else Lucide.Close, if (taken) "Taken" else "Skipped",
-                tint = if (taken) Color(0xFF0B2A26) else Muted, modifier = Modifier.size(15.dp))
+                tint = if (taken) MaterialTheme.colorScheme.onPrimary else Muted, modifier = Modifier.size(15.dp))
         }
     }
 }

@@ -6,7 +6,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -30,43 +29,26 @@ object AchievementShare {
 
     fun render(b: Badge, earnedAt: Long): ImageBitmap {
         val img = ImageBitmap(W, H)
-        val tc = tierColor(b.tier)
-        val accent = Color(b.accent)
+        val accent = DarkPalette.accent
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(img), Size(W.toFloat(), H.toFloat())) {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF241E58), Color(0xFF12132E), Color(0xFF07081A))))
-            val c = Offset(W / 2f, 560f)
-            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.25f), Color.Transparent), c, 520f), 520f, c)
-            // rays
-            repeat(12) { i ->
-                val a0 = Math.toRadians(i * 30.0).toFloat()
-                val a1 = Math.toRadians(i * 30.0 + 11).toFloat()
-                val r = 640f
-                drawPath(androidx.compose.ui.graphics.Path().apply {
-                    moveTo(c.x, c.y); lineTo(c.x + kotlin.math.cos(a0) * r, c.y + kotlin.math.sin(a0) * r)
-                    lineTo(c.x + kotlin.math.cos(a1) * r, c.y + kotlin.math.sin(a1) * r); close()
-                }, Brush.radialGradient(listOf(tc.copy(alpha = 0.22f), Color.Transparent), c, r))
-            }
-            // a few stars
-            listOf(120f to 140f, 930f to 210f, 180f to 860f, 960f to 760f, 520f to 90f, 70f to 520f).forEach { (x, y) ->
-                drawCircle(Color.White.copy(alpha = 0.6f), 4f, Offset(x, y))
-            }
-            drawEmblem(b.tier, b.glyph, accent, true, null, 0.28f, false, c, 700f)
+            drawRect(DarkPalette.background)
+            drawEmblem(b.glyph, accent, Color(0xFF2E2D4F), Offset(W / 2f, 520f), 760f)
 
             val nc = drawContext.canvas.nativeCanvas
-            fun paint(size: Float, color: Color, bold: Boolean, spacing: Float = 0f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            fun paint(size: Float, color: Color, bold: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = size; this.color = color.toArgb(); textAlign = Paint.Align.CENTER
                 typeface = Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
-                letterSpacing = spacing
             }
-            nc.drawText("ACHIEVEMENT UNLOCKED", W / 2f, 1010f, paint(34f, tc, true, 0.2f))
+            val muted = DarkPalette.muted
+            nc.drawText("Achievement unlocked", W / 2f, 985f, paint(36f, muted, false))
             nc.drawText(b.title, W / 2f, 1095f, paint(74f, Color.White, true))
             val date = DateTimeFormatter.ofPattern("d MMM yyyy").format(Instant.ofEpochMilli(earnedAt).atZone(ZoneId.systemDefault()))
-            nc.drawText("${b.tier.label} · ${b.tier.points} pts · $date", W / 2f, 1160f, paint(36f, Color(0xFFCBD2F0), false))
-            nc.drawText(b.text, W / 2f, 1220f, paint(32f, Color(0xFF9AA3C7), false).also { p ->
+            nc.drawText("${b.tier.label} · ${b.tier.points} points · $date", W / 2f, 1220f, paint(32f, muted, false))
+            nc.drawText(b.text, W / 2f, 1160f, paint(36f, Color(0xFFF2F2F7), false).also { p ->
                 // shrink long descriptions to fit
                 while (p.measureText(b.text) > W - 120 && p.textSize > 20f) p.textSize -= 1f
             })
-            nc.drawText("🦇 Batbloom", W / 2f, 1310f, paint(30f, Color(0xFF7F87AD), true, 0.05f))
+            nc.drawText("Batbloom", W / 2f, 1300f, paint(30f, muted, true))
         }
         return img
     }

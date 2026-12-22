@@ -15,14 +15,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -205,9 +202,9 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
             }
             Text("Taken at", color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("Now", whenMode == "now") { whenMode = "now" }
-                Chip(timeFmt.format(scheduled), whenMode == "scheduled") { whenMode = "scheduled" }
-                Chip(if (whenMode == "custom" && custom != null) timeFmt.format(custom!!) else "Other…", whenMode == "custom") { pickTime = true }
+                ChoiceChip("Now", whenMode == "now") { whenMode = "now" }
+                ChoiceChip(timeFmt.format(scheduled), whenMode == "scheduled") { whenMode = "scheduled" }
+                ChoiceChip(if (whenMode == "custom" && custom != null) timeFmt.format(custom!!) else "Other…", whenMode == "custom") { pickTime = true }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton({ group.forEach { choice[it.key] = DoseStatus.SKIPPED } }) { Text("Skip all") }
@@ -237,20 +234,9 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
             }
         }
     }
-    if (pickTime) {
-        val base = custom ?: now
-        val st = rememberTimePickerState(base.hour, base.minute, false)
-        AlertDialog(
-            onDismissRequest = { pickTime = false },
-            confirmButton = {
-                TextButton({
-                    custom = Doses.takenAt(scheduled, LocalTime.of(st.hour, st.minute), ZonedDateTime.now(zone))
-                    whenMode = "custom"; pickTime = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pickTime = false }) { Text("Cancel") } },
-            text = { TimePicker(st) },
-        )
+    if (pickTime) TimeDialog((custom ?: now).toLocalTime(), { pickTime = false }) {
+        custom = Doses.takenAt(scheduled, it, ZonedDateTime.now(zone))
+        whenMode = "custom"
     }
 }
 
@@ -265,7 +251,7 @@ private suspend fun save(ctx: android.content.Context, i: DoseItem, status: Stri
 @Composable
 internal fun Segmented(value: String?, onChange: (String?) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip("Skipped", value == DoseStatus.SKIPPED) { onChange(if (value == DoseStatus.SKIPPED) null else DoseStatus.SKIPPED) }
-        Chip("Taken", value == DoseStatus.TAKEN) { onChange(if (value == DoseStatus.TAKEN) null else DoseStatus.TAKEN) }
+        ChoiceChip("Skipped", value == DoseStatus.SKIPPED) { onChange(if (value == DoseStatus.SKIPPED) null else DoseStatus.SKIPPED) }
+        ChoiceChip("Taken", value == DoseStatus.TAKEN) { onChange(if (value == DoseStatus.TAKEN) null else DoseStatus.TAKEN) }
     }
 }

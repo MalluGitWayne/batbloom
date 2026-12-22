@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onLast
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +82,36 @@ class ScreensTest {
         rule.onNodeWithText("Garden").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Awards").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Score").assertIsDisplayed()
+    }
+
+    /** Every line of Settings opens its page, and Back returns to the list and then to Home. */
+    @Test fun settingsPagesOpenAndClose() {
+        tab("Home"); rule.onNodeWithContentDescription("Settings").performClick(); rule.waitForIdle()
+        for ((line, inside) in listOf(
+            "Appearance" to "OLED black", "Focus" to "Allowed apps", "Tabs" to "Smoke-free timer, savings and milestones", "Home" to "Achievements",
+            "Permissions" to "Usage access", "Backup" to "Weekly backup", "Updates" to "Check for updates",
+        )) {
+            // "Home" and "Focus" are also tabs (and the way back): the line is the one with an arrow, inside the list.
+            rule.onAllNodes(hasText(line) and hasClickAction() and hasAnyAncestor(hasScrollAction())).onLast()
+                .performScrollTo().performClick(); rule.waitForIdle()
+            rule.onNodeWithText(inside).assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+            rule.onNodeWithText("Appearance").assertExists()
+        }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithText("Start focus").assertIsDisplayed()
+    }
+
+    /** Reminders and the course moved from dialogs and folded cards to their own pages. */
+    @Test fun medsMenuPagesOpen() {
+        tab("Meds")
+        for ((item, inside) in listOf("History" to "Share", "Reminders" to "Evening round-up", "Varenicline course" to "Track this course")) {
+            rule.onNodeWithContentDescription("More").performClick(); rule.waitForIdle()
+            rule.onNodeWithText(item).performClick(); rule.waitForIdle()
+            rule.onNodeWithText(inside).assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+            rule.onNodeWithContentDescription("Add a medication").assertExists()
+        }
     }
 
     /** Subjects and mock tests have their own pages, and both ways back work. */

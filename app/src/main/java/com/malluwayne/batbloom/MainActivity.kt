@@ -1,10 +1,8 @@
 package com.malluwayne.batbloom
 
-import androidx.core.content.edit
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,34 +13,31 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.dp
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
+import androidx.lifecycle.lifecycleScope
 import com.malluwayne.batbloom.data.Tags
 import com.malluwayne.batbloom.focus.FocusEngine
-import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.ui.BatbloomTheme
 import com.malluwayne.batbloom.ui.FocusScreen
-import com.malluwayne.batbloom.ui.GardenScreen
-import com.malluwayne.batbloom.ui.QuitScreen
-import com.malluwayne.batbloom.ui.InstallConfirmLauncher
-import com.malluwayne.batbloom.update.Updates
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
-import com.malluwayne.batbloom.ui.SettingsScreen
 import com.malluwayne.batbloom.ui.GardenTab
-import com.malluwayne.batbloom.ui.StatsScreen
+import com.malluwayne.batbloom.ui.InstallConfirmLauncher
+import com.malluwayne.batbloom.ui.QuitScreen
+import com.malluwayne.batbloom.ui.SettingsScreen
+import com.malluwayne.batbloom.update.Updates
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,7 +90,7 @@ class MainActivity : ComponentActivity() {
             ACTION_AWARDS -> { Nav.tab.value = 1; Nav.garden.value = 2 }
             ACTION_MEDS -> Nav.tab.value = 3
             ACTION_BREATHE -> { Nav.tab.value = Tab.Quit.ordinal; Nav.breathe.value = true }
-            ACTION_SETTINGS -> Nav.tab.value = Tab.Settings.ordinal
+            ACTION_SETTINGS -> { Nav.settingsPage.value = null; Nav.tab.value = Tab.Settings.ordinal }
             ACTION_OPEN_FOCUS -> Nav.tab.value = Tab.Focus.ordinal
             ACTION_FMGE -> {
                 val p = BatbloomApp.instance.prefs
@@ -168,6 +163,8 @@ object Nav {
     const val MEDS = 3
     /** Inside the Garden tab: 0 = garden, 1 = stats. */
     val garden = MutableStateFlow(0)
+    /** The page open inside Settings, or null for its list. */
+    val settingsPage = MutableStateFlow<com.malluwayne.batbloom.ui.SettingsPage?>(null)
     /** Opens the craving breathing exercise on the Quit tab (from the shortcut). */
     val breathe = MutableStateFlow(false)
 
@@ -227,7 +224,7 @@ private fun AppRoot() {
                 TabOrder.filter { it !in hidden }.forEach { t ->
                     val i = t.ordinal
                     NavigationBarItem(
-                        selected = tab == i || (t == Tab.Focus && tab == Tab.Garden.ordinal) || (t == Tab.Home && tab == Tab.Settings.ordinal),
+                        selected = tab == i || (t == Tab.Home && (tab == Tab.Settings.ordinal || tab == Tab.Garden.ordinal)),
                         onClick = { Nav.tab.value = i },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                             selectedIconColor = com.malluwayne.batbloom.ui.Accent, selectedTextColor = com.malluwayne.batbloom.ui.Accent,

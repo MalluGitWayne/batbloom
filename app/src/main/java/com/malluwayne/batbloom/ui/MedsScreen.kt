@@ -65,6 +65,7 @@ fun MedsScreen(modifier: Modifier) {
     var detailId by remember { mutableStateOf<Long?>(null) }
     var courseDetail by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
+    var reminders by remember { mutableStateOf(false) }
 
     var editingStep by remember { mutableIntStateOf(0) }
     val draftCtx = LocalContext.current
@@ -83,19 +84,20 @@ fun MedsScreen(modifier: Modifier) {
         return
     }
     if (history) {
-        BackHandler { history = false }
         MedHistoryScreen(modifier) { history = false }
         return
     }
+    if (reminders) {
+        RemindersPage(modifier) { reminders = false }
+        return
+    }
     if (courseDetail) {
-        BackHandler { courseDetail = false }
         CourseDetail(modifier) { courseDetail = false }
         return
     }
     detailId?.let { id ->
         val m = meds.firstOrNull { it.id == id }
         if (m != null) {
-            BackHandler { detailId = null }
             MedDetail(m, modifier, onBack = { detailId = null }, onEdit = { editing = m })
             return
         }
@@ -105,7 +107,6 @@ fun MedsScreen(modifier: Modifier) {
     val ctx = LocalContext.current
     var askLog by remember { mutableStateOf<MedEntity?>(null) }
     var sheet by remember { mutableStateOf<List<String>?>(null) }
-    var reminderSettings by remember { mutableStateOf(false) }
 
     val medLogs = remember(logs) { com.malluwayne.batbloom.meds.DoseLogs(logs) }
     val courseByKey = courseLogs.associateBy { it.key }
@@ -137,7 +138,7 @@ fun MedsScreen(modifier: Modifier) {
                 }
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                     androidx.compose.material3.DropdownMenuItem({ Text("History") }, { menu = false; history = true })
-                    androidx.compose.material3.DropdownMenuItem({ Text("Reminders") }, { menu = false; reminderSettings = true })
+                    androidx.compose.material3.DropdownMenuItem({ Text("Reminders") }, { menu = false; reminders = true })
                     androidx.compose.material3.DropdownMenuItem({ Text("Varenicline course") }, { menu = false; courseDetail = true })
                     androidx.compose.material3.DropdownMenuItem({ Text("Share medication list (PDF)") }, {
                         menu = false; MedListPdf.share(ctx, meds.filter { !it.archived }, schedule, today)
@@ -265,7 +266,6 @@ fun MedsScreen(modifier: Modifier) {
         if (group.isEmpty()) LaunchedEffect(keys) { sheet = null } else LogSheet(group, now) { sheet = null }
     }
     askLog?.let { m -> LogAsNeededDialog(m, onDismiss = { askLog = null }) { qty -> BatbloomApp.instance.appScope.launch { Meds.logAsNeeded(ctx, m, qty) }; askLog = null } }
-    if (reminderSettings) ReminderSettingsDialog { reminderSettings = false }
 }
 
 /** "3h 10m ago", "25m ago". */

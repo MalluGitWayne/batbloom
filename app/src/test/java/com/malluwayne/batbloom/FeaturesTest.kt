@@ -205,6 +205,6 @@ class WidgetLookTest {
         org.junit.Assert.assertEquals(W.Light, W.of(com.malluwayne.batbloom.ui.ThemeMode.Light, true))
         org.junit.Assert.assertEquals(W.Dark, W.of(com.malluwayne.batbloom.ui.ThemeMode.System, true))
         org.junit.Assert.assertEquals(W.Light, W.of(com.malluwayne.batbloom.ui.ThemeMode.System, false))
-        org.junit.Assert.assertEquals(0xFF000000.toInt(), W.Oled.bgTop)
+        org.junit.Assert.assertEquals(0xFF000000.toInt(), W.Oled.background)
     }
 }

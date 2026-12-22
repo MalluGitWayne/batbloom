@@ -139,7 +139,7 @@ private fun SetupView() {
                 }
             }
         }
-        UpdateBanner { Nav.tab.value = 4 }
+        UpdateBanner { Nav.settingsPage.value = SettingsPage.Updates; Nav.tab.value = TabIds.SETTINGS }
         Spacer(Modifier.height(Space.s))
 
         // The plant; tap it to choose another
@@ -441,17 +441,6 @@ private fun ResultView(s: State.Finished) {
         Text(detail, color = Muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(Space.xl))
         PrimaryButton("Done") { FocusEngine.dismiss() }
-    }
-}
-
-
-/** The launcher icon, drawn in the app (its adaptive layers, cropped to a circle). */
-@Composable
-fun AppLogo(sizeDp: Int) {
-    Box(Modifier.size(sizeDp.dp).clip(androidx.compose.foundation.shape.CircleShape)) {
-        val m = Modifier.fillMaxSize().graphicsLayer(scaleX = 1.5f, scaleY = 1.5f)
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.malluwayne.batbloom.R.drawable.ic_launcher_background), null, m)
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.malluwayne.batbloom.R.drawable.ic_launcher_foreground), null, m)
     }
 }
 

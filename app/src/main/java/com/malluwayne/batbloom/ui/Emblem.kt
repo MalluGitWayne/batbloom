@@ -1,11 +1,5 @@
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -14,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -22,46 +15,23 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.malluwayne.batbloom.quit.Badge
 import com.malluwayne.batbloom.quit.Glyph
-import com.malluwayne.batbloom.quit.Tier
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Light, mid and dark tones of each tier's metal. */
-fun tierColor(t: Tier): Color = when (t) {
-    Tier.BRONZE -> Color(0xFFE09A62)
-    Tier.SILVER -> Color(0xFFC6D0DC)
-    Tier.GOLD -> Color(0xFFF5C542)
-    Tier.PLATINUM -> Color(0xFFB9C8FF)
-}
-
-/** [tierColor] made readable on the current surface (darker in the light theme). */
-@Composable
-fun tierText(t: Tier): Color = if (androidx.compose.material3.MaterialTheme.colorScheme.surface.luminance() < 0.5f) tierColor(t) else when (t) {
-    Tier.BRONZE -> Color(0xFFA8622E)
-    Tier.SILVER -> Color(0xFF6B7685)
-    Tier.GOLD -> Color(0xFFA87A00)
-    Tier.PLATINUM -> Color(0xFF5C63C9)
-}
-
-
 /**
- * An achievement badge, flat like the awards in Apple's Fitness app: a dark disc with the badge's symbol in its
- * colour and a thin ring in the tier's colour. Locked ones are a quiet grey disc with a grey symbol and an optional
- * [progress] ring (0..1). No shine, beads or ornaments.
+ * An achievement's picture on a plain disc: in the accent colour once earned, grey until then, with an optional
+ * [progress] ring (0..1).
  */
 @Composable
-fun Emblem(b: Badge, earned: Boolean, size: Dp, progress: Float? = null, @Suppress("UNUSED_PARAMETER") animate: Boolean = false) {
-    val accent = Color(b.accent)
+fun Emblem(b: Badge, earned: Boolean, size: Dp, progress: Float? = null) {
     val hidden = b.secret && !earned
     val desc = when {
         hidden -> "Secret achievement, locked"
@@ -69,37 +39,29 @@ fun Emblem(b: Badge, earned: Boolean, size: Dp, progress: Float? = null, @Suppre
         progress != null -> "${b.title}, ${b.tier.label} achievement, locked, ${(progress * 100).toInt()} percent"
         else -> "${b.title}, ${b.tier.label} achievement, locked"
     }
+    val accent = Accent
+    val c = androidx.compose.material3.MaterialTheme.colorScheme
+    val mark = if (earned) accent else Muted.copy(alpha = 0.6f)
+    val disc = if (earned) c.primaryContainer else c.surfaceContainerHighest
     Canvas(Modifier.size(size).semantics { contentDescription = desc }) {
-        drawEmblem(b.tier, if (hidden) Glyph.SECRET else b.glyph, accent, earned, if (hidden) null else progress)
+        drawEmblem(if (hidden) Glyph.SECRET else b.glyph, mark, disc)
+        if (!hidden && !earned && progress != null && progress > 0f) {
+            val r = this.size.minDimension * 0.46f
+            drawArc(
+                accent, -90f, 360f * progress.coerceIn(0f, 1f), false, Offset(center.x - r, center.y - r), Size(r * 2, r * 2),
+                style = Stroke(r * 0.06f, cap = StrokeCap.Round),
+            )
+        }
     }
 }
 
-private val Disc = Color(0xFF1C1C1E)
-private val LockedDisc = Color(0x298E8E93)
-private val LockedMark = Color(0xFF8E8E93)
-
-/** Draws a badge centred on [c], [w] across (defaults: the whole draw area). Also used for share images. */
+/** Draws a picture on its disc centred on [c], [w] across (defaults: the whole draw area). Also used for share images. */
 internal fun DrawScope.drawEmblem(
-    tier: Tier, glyph: Glyph, accent: Color, earned: Boolean, progress: Float?,
-    @Suppress("UNUSED_PARAMETER") shine: Float = 0f, @Suppress("UNUSED_PARAMETER") moving: Boolean = false,
-    c: Offset = Offset(size.width / 2, size.height / 2), w: Float = size.minDimension,
+    glyph: Glyph, mark: Color, disc: Color, c: Offset = Offset(size.width / 2, size.height / 2), w: Float = size.minDimension,
 ) {
     val r = w * 0.40f
-    if (earned) {
-        drawCircle(Disc, r, c)
-        drawCircle(tierColor(tier), r - r * 0.04f, c, style = Stroke(r * 0.08f))
-        glyph(glyph, c, r * 0.44f, accent, Disc, Color(0xFFFFE08A), Color(0xFFFF6B6B))
-    } else {
-        drawCircle(LockedDisc, r, c)
-        glyph(glyph, c, r * 0.40f, LockedMark.copy(alpha = 0.7f), Color.Transparent, LockedMark.copy(alpha = 0.7f), LockedMark.copy(alpha = 0.7f))
-        if (progress != null && progress > 0f) {
-            val rr = r * 1.12f
-            val tl = Offset(c.x - rr, c.y - rr)
-            val sz = Size(rr * 2, rr * 2)
-            drawArc(accent.copy(alpha = 0.18f), 0f, 360f, false, tl, sz, style = Stroke(r * 0.06f))
-            drawArc(accent, -90f, 360f * progress.coerceIn(0f, 1f), false, tl, sz, style = Stroke(r * 0.06f, cap = StrokeCap.Round))
-        }
-    }
+    drawCircle(disc, r, c)
+    glyph(glyph, c, r * 0.44f, mark, disc)
 }
 
 private fun DrawScope.sparkle(p: Offset, s: Float, color: Color) {
@@ -133,8 +95,8 @@ private fun batPath(c: Offset, s: Float): Path {
     }
 }
 
-/** Draws a badge picture centred on [c], about 2*[s] across, in [col]; [bg] is the face colour for cut-outs. */
-private fun DrawScope.glyph(g: Glyph, c: Offset, s: Float, col: Color, bg: Color, hi: Color, red: Color) {
+/** Draws a badge picture centred on [c], about 2*[s] across, in [col]; [bg] is the disc behind it, for cut-outs. */
+private fun DrawScope.glyph(g: Glyph, c: Offset, s: Float, col: Color, bg: Color) {
     fun p(x: Float, y: Float) = Offset(c.x + x * s, c.y + y * s)
     val stroke = Stroke(s * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     when (g) {
@@ -145,9 +107,9 @@ private fun DrawScope.glyph(g: Glyph, c: Offset, s: Float, col: Color, bg: Color
         }
         Glyph.NO_SMOKE -> {
             drawRect(col.copy(alpha = 0.9f), p(-0.6f, -0.12f), Size(s * 0.9f, s * 0.24f))
-            drawRect(hi, p(0.3f, -0.12f), Size(s * 0.25f, s * 0.24f))
-            drawCircle(red, s * 0.9f, c, style = Stroke(s * 0.16f))
-            drawLine(red, p(-0.64f, -0.64f), p(0.64f, 0.64f), s * 0.16f)
+            drawRect(bg, p(0.3f, -0.12f), Size(s * 0.25f, s * 0.24f))
+            drawCircle(col, s * 0.9f, c, style = Stroke(s * 0.16f))
+            drawLine(col, p(-0.64f, -0.64f), p(0.64f, 0.64f), s * 0.16f)
         }
         Glyph.HEART -> drawPath(Path().apply {
             moveTo(c.x, c.y + s * 0.85f)
@@ -199,7 +161,7 @@ private fun DrawScope.glyph(g: Glyph, c: Offset, s: Float, col: Color, bg: Color
             repeat(6) { i ->
                 rotate(i * 60f, c) { drawOval(col, p(-0.24f, -0.95f), Size(s * 0.48f, s * 0.8f)) }
             }
-            drawCircle(hi, s * 0.28f, c)
+            drawCircle(bg, s * 0.28f, c)
         }
         Glyph.FLAME -> {
             drawPath(Path().apply {
@@ -210,7 +172,7 @@ private fun DrawScope.glyph(g: Glyph, c: Offset, s: Float, col: Color, bg: Color
                 cubicTo(p(-0.75f, -0.05f).x, p(-0.75f, -0.05f).y, p(-0.45f, -0.25f).x, p(-0.45f, -0.25f).y, p(-0.35f, -0.45f).x, p(-0.35f, -0.45f).y)
                 cubicTo(p(-0.2f, -0.2f).x, p(-0.2f, -0.2f).y, p(-0.1f, -0.6f).x, p(-0.1f, -0.6f).y, c.x, p(0f, -0.95f).y); close()
             }, col)
-            drawOval(hi, p(-0.28f, 0.1f), Size(s * 0.56f, s * 0.75f))
+            drawOval(bg, p(-0.28f, 0.1f), Size(s * 0.56f, s * 0.75f))
         }
         Glyph.HOURGLASS -> {
             drawLine(col, p(-0.6f, -0.85f), p(0.6f, -0.85f), s * 0.16f, StrokeCap.Round)
@@ -231,8 +193,8 @@ private fun DrawScope.glyph(g: Glyph, c: Offset, s: Float, col: Color, bg: Color
         }, col)
         Glyph.BAT -> {
             drawPath(batPath(c, s * 1.05f), col)
-            drawCircle(hi, s * 0.05f, p(-0.06f, -0.05f))
-            drawCircle(hi, s * 0.05f, p(0.06f, -0.05f))
+            drawCircle(bg, s * 0.05f, p(-0.06f, -0.05f))
+            drawCircle(bg, s * 0.05f, p(0.06f, -0.05f))
         }
         Glyph.SUN -> {
             drawCircle(col, s * 0.42f, c)
@@ -261,7 +223,6 @@ private fun DrawScope.glyph(g: Glyph, c: Offset, s: Float, col: Color, bg: Color
         Glyph.CHECK_PILL -> {
             drawCircle(col, s * 0.92f, c, style = Stroke(s * 0.14f))
             drawPath(Path().apply { moveTo(p(-0.45f, 0.02f).x, p(-0.45f, 0.02f).y); lineTo(p(-0.12f, 0.36f).x, p(-0.12f, 0.36f).y); lineTo(p(0.5f, -0.32f).x, p(0.5f, -0.32f).y) }, col, style = stroke)
-            rotate(-40f, p(0.62f, 0.62f)) { drawRoundRect(hi, p(0.38f, 0.5f), Size(s * 0.5f, s * 0.24f), CornerRadius(s * 0.12f)) }
         }
         Glyph.TARGET -> {
             drawCircle(col, s * 0.92f, c)

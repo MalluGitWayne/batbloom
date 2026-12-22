@@ -15,14 +15,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,10 +40,8 @@ import com.malluwayne.batbloom.stats.ExamPlan
 import com.malluwayne.batbloom.stats.MockTest
 import com.malluwayne.batbloom.stats.Revision
 import com.malluwayne.batbloom.stats.Stats
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -300,7 +295,7 @@ fun ExamScreen(modifier: Modifier) {
 private fun SubjectsPage(
     modifier: Modifier, subjects: List<Revision.SubjectStatus>, studiedDays: Map<String, Set<LocalDate>>, exam: LocalDate?, today: LocalDate,
     dayMonth: (LocalDate) -> String, study: (String) -> Unit, onBack: () -> Unit,
-) = SubPage("Subjects", "Exam", modifier, onBack) {
+) = SubPage("Subjects", "Exam", modifier, onBack = onBack) {
     val covered = subjects.count { it.minutes > 0 }
     SectionCard {
         Text("$covered of ${subjects.size} started", style = MaterialTheme.typography.titleMedium)
@@ -335,7 +330,7 @@ private fun SubjectsPage(
 private fun TestsPage(
     modifier: Modifier, tests: List<MockTest>, practice: List<MockTest>, dayMonth: (LocalDate) -> String,
     study: (String) -> Unit, onAdd: () -> Unit, onBack: () -> Unit,
-) = SubPage("Mock tests", "Exam", modifier, onBack) {
+) = SubPage("Mock tests", "Exam", modifier, onBack = onBack) {
     if (tests.isEmpty()) Text("Add your grand test and mock scores to see your trend against the pass mark (150 of 300).", Modifier.fillMaxWidth(), color = Muted)
     else {
         val last = tests.last()
@@ -422,17 +417,5 @@ private fun ExamSettingsDialog(onClose: () -> Unit) {
             }
         },
     )
-    if (pick) {
-        val st = rememberDatePickerState((exam ?: LocalDate.now().plusMonths(3)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pick = false },
-            confirmButton = {
-                TextButton({
-                    st.selectedDateMillis?.let { prefs.setExamDate(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                    pick = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pick = false }) { Text("Cancel") } },
-        ) { DatePicker(st) }
-    }
+    if (pick) DateDialog(exam ?: LocalDate.now().plusMonths(3), { pick = false }) { prefs.setExamDate(it) }
 }

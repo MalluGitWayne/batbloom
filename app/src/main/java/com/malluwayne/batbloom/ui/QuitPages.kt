@@ -85,7 +85,7 @@ internal fun SmokeFreeCard(start: ZonedDateTime, sinceQuit: Duration, onQuitNow:
 /** Every health milestone, with the date it was or will be reached. */
 @Composable
 internal fun MilestonesPage(modifier: Modifier, start: ZonedDateTime, sinceQuit: Duration, onBack: () -> Unit) =
-    SubPage("Health milestones", "Quit", modifier, onBack) {
+    SubPage("Health milestones", "Quit", modifier, onBack = onBack) {
         val reached = Milestones.reached(sinceQuit)
         val next = Milestones.next(sinceQuit)
         Text("${reached.size} of ${Milestones.all.size} reached", Modifier.fillMaxWidth(), color = Muted)
@@ -114,7 +114,7 @@ internal fun MilestonesPage(modifier: Modifier, start: ZonedDateTime, sinceQuit:
 /** What quitting has given back: money, cigarettes and time, and the treat being saved for. */
 @Composable
 internal fun SavingsPage(modifier: Modifier, p: QuitProgress, smoking: SmokingProfile, treat: Treat, onBack: () -> Unit) =
-    SubPage("Savings", "Quit", modifier, onBack) {
+    SubPage("Savings", "Quit", modifier, onBack = onBack) {
         val perDay = if (smoking.packSize > 0) smoking.perDay.toDouble() / smoking.packSize * smoking.packPrice else 0.0
         if (!p.sinceQuit.isNegative) Group {
             InfoRow("Saved so far", rupees(p.moneySaved)); RowLine()
@@ -138,7 +138,7 @@ internal fun SavingsPage(modifier: Modifier, p: QuitProgress, smoking: SmokingPr
 /** How often cravings come, and what sets them off. */
 @Composable
 internal fun CravingsPage(modifier: Modifier, cravings: List<Craving>, today: LocalDate, zone: ZoneId, onBack: () -> Unit) =
-    SubPage("Cravings", "Quit", modifier, onBack) {
+    SubPage("Cravings", "Quit", modifier, onBack = onBack) {
         val days = Cravings.perDay(cravings, today, zone)
         val dates = (13 downTo 0).map { today.minusDays(it.toLong()) }
         val week = days.takeLast(7).sum()

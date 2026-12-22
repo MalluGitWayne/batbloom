@@ -124,8 +124,8 @@ fun HomeScreen(modifier: Modifier) {
         ScreenHeader(
             when (now.hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Good night" },
             DateTimeFormatter.ofPattern("EEEE, d MMMM").format(today),
-        ) { IconButton({ Nav.tab.value = TabIds.SETTINGS }) { Icon(Lucide.Settings, "Settings") } }
-        UpdateBanner { Nav.tab.value = TabIds.SETTINGS }
+        ) { IconButton({ Nav.settingsPage.value = null; Nav.tab.value = TabIds.SETTINGS }) { Icon(Lucide.Settings, "Settings") } }
+        UpdateBanner { Nav.settingsPage.value = SettingsPage.Updates; Nav.tab.value = TabIds.SETTINGS }
 
         val order by prefs.homeOrder.collectAsState()
         val hidden by prefs.homeHidden.collectAsState()

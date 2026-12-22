@@ -2,17 +2,20 @@ package com.malluwayne.batbloom.widget
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.scale
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.ui.DarkPalette
+import com.malluwayne.batbloom.ui.LightPalette
+import com.malluwayne.batbloom.ui.OledPalette
+import com.malluwayne.batbloom.ui.Palette
 import com.malluwayne.batbloom.ui.ThemeMode
 
-/** Widget colours for the theme chosen in Settings > Appearance (System follows the phone). */
+/** The app's own colours for its widgets, in the theme chosen in Settings > Appearance (System follows the phone). */
 data class WidgetLook(
     val kind: Kind,
-    val bgTop: Int, val bgBottom: Int,
-    val text: Int, val muted: Int, val soft: Int, val future: Int,
-    val onFill: Int, val todayRing: Int,
-    val studyFill: Int, val smokeFill: Int,
+    val background: Int, val text: Int, val muted: Int, val future: Int,
+    val accent: Int, val onAccent: Int, val slip: Int,
 ) {
     enum class Kind { Dark, Oled, Light }
     val light get() = kind == Kind.Light
@@ -41,17 +44,12 @@ data class WidgetLook(
             }
         }
 
-        val Dark = WidgetLook(
-            Kind.Dark, 0xFF18181E.toInt(), 0xFF202027.toInt(),
-            0xFFFFFFFF.toInt(), 0xFF9C9CA8.toInt(), 0xFFDADAE2.toInt(), 0x66FFFFFF,
-            0xFF101014.toInt(), 0xFFE6E8F2.toInt(), 0xB9A3FF, 0x7FE3D0,
+        private fun of(kind: Kind, p: Palette, text: Long, slip: Long) = WidgetLook(
+            kind, p.panel.toArgb(), text.toInt(), p.muted.toArgb(), p.muted.copy(alpha = 0.6f).toArgb(), p.accent.toArgb(), p.onAccent.toArgb(), slip.toInt(),
         )
-        val Oled = Dark.copy(kind = Kind.Oled, bgTop = 0xFF000000.toInt(), bgBottom = 0xFF000000.toInt(), muted = 0xFF8C90A6.toInt())
-        val Light = WidgetLook(
-            Kind.Light, 0xFFFFFFFF.toInt(), 0xFFF3F1FA.toInt(),
-            0xFF1A1B2E.toInt(), 0xFF5E6276.toInt(), 0xFF2E3045.toInt(), 0x551A1B2E,
-            0xFFFFFFFF.toInt(), 0xFF1A1B2E.toInt(), 0x6A4FD6, 0x0D8A79,
-        )
+        val Dark = of(Kind.Dark, DarkPalette, 0xFFF2F2F7, 0xFFFF6961)
+        val Oled = of(Kind.Oled, OledPalette.copy(panel = OledPalette.background), 0xFFF2F2F7, 0xFFFF6961)
+        val Light = of(Kind.Light, LightPalette, 0xFF1C1C1E, 0xFFD70015)
 
         fun of(mode: ThemeMode, systemNight: Boolean): WidgetLook = when (mode) {
             ThemeMode.Dark -> Dark

@@ -2,43 +2,24 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.quit.DoseAlarms
@@ -46,9 +27,7 @@ import com.malluwayne.batbloom.quit.DoseSchedule
 import com.malluwayne.batbloom.quit.Doses
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /** The varenicline course: progress, tablets, dose log and the course plan (moved here from Settings and Quit). */
@@ -69,44 +48,35 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
     var stockDialog by remember { mutableStateOf(false) }
     var pickStart by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf<String?>(null) }
-    var showPlan by remember { mutableStateOf(false) }
+    var plan by remember { mutableStateOf(false) }
+    var allDoses by remember { mutableStateOf(false) }
     LaunchedEffect(schedule) { DoseAlarms.scheduleNext(ctx); com.malluwayne.batbloom.widget.BloomWidget.refresh(ctx) }
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) { BackLink("Medications", onBack) }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            PillArt(VareniclineArt, 120.dp)
-            Text("Varenicline", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 10.dp))
-            Text("Quit-smoking course", color = Muted)
-        }
-
-        SectionCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Track this course", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                androidx.compose.material3.Switch(schedule.on, { on ->
-                    val first = !prefs.courseStarted
-                    DoseAlarms.setCourseOn(ctx, on)
-                    if (on && first) pickStart = true
-                })
+    if (plan) {
+        CoursePlan(schedule, modifier) { plan = false }
+        return
+    }
+    SubPage("Varenicline", "Medications", modifier, "Quit-smoking course", art = { PillArt(VareniclineArt, 72.dp) }, onBack = onBack) {
+        Group {
+            SwitchRow("Track this course", null, schedule.on) { on ->
+                val first = !prefs.courseStarted
+                DoseAlarms.setCourseOn(ctx, on)
+                if (on && first) pickStart = true
             }
-            Text(
-                if (schedule.on) "Off stops its reminders and hides its doses. Your plan and dose log are kept."
-                else "For varenicline your doctor prescribed. It starts as the usual 12-week plan; change the dates and doses to match your prescription.",
-                color = Muted, fontSize = Type.small,
-            )
         }
+        Note(
+            if (schedule.on) "Off stops its reminders and hides its doses. Your plan and dose log are kept."
+            else "For varenicline your doctor prescribed. It starts as the usual 12-week plan; change the dates and doses to match your prescription.",
+        )
 
-        if (schedule.on) SectionCard("Course") {
+        if (schedule.on) SectionCard {
             Text(
                 when {
                     day < 1 -> "Starts ${fmt.format(schedule.start)}"
                     day > schedule.courseDays -> "Finished ${fmt.format(schedule.endDate)}"
                     else -> "Day $day of ${schedule.courseDays}"
                 },
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge,
             )
             if (day in 1..schedule.courseDays) Meter(day.toFloat() / schedule.courseDays, Accent)
             // Outside the course this is (0, 0): "no doses", not day 1's or the last day's doses.
@@ -127,60 +97,41 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             if (due > 0) Text("$taken of $due doses so far taken", color = Muted, fontSize = Type.small)
         }
 
-        if (schedule.on) SectionCard("Tablets") {
+        if (schedule.on) Group {
             val logged = schedule.slotsOn(today).filter { s -> doses.any { it.key == s.key } }.map { it.key }.toSet()
             val st = if (stockLeft >= 0) Doses.stock(schedule, stockLeft, strength, today, logged) else null
-            Row(Modifier.fillMaxWidth().clickable { stockDialog = true }, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when {
-                        st == null -> "Add how many tablets you have"
-                        st.runsOutOn == null -> "${Doses.formatTablets(stockLeft)} of ${Doses.formatMg(strength)} · enough for the course"
-                        else -> "${Doses.formatTablets(stockLeft)} of ${Doses.formatMg(strength)} · " + (Doses.coveredText(st)?.let { "until $it" } ?: "not enough for the next dose")
-                    },
-                    Modifier.weight(1f),
-                    color = if (st != null && Doses.lowStock(st)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-                Chevron()
-            }
+            NavRow(
+                "Tablets",
+                when {
+                    st == null -> "Add how many you have"
+                    st.runsOutOn == null -> "${Doses.formatTablets(stockLeft)} of ${Doses.formatMg(strength)} · enough for the course"
+                    else -> "${Doses.formatTablets(stockLeft)} of ${Doses.formatMg(strength)} · " + (Doses.coveredText(st)?.let { "until $it" } ?: "not enough for the next dose")
+                },
+                subtitleColor = if (st != null && Doses.lowStock(st)) MaterialTheme.colorScheme.error else Muted,
+            ) { stockDialog = true }
+            RowLine()
+            ValueRow("Morning", tf.format(schedule.amTime)) { pickTime = "am" }
+            RowLine()
+            ValueRow("Evening", tf.format(schedule.pmTime)) { pickTime = "pm" }
+            RowLine()
+            ValueRow("Day 1", fmt.format(schedule.start)) { pickStart = true }
+            RowLine()
+            NavRow("Course plan", "${schedule.courseDays} days, until ${fmt.format(schedule.endDate)}") { plan = true }
         }
-
-        if (schedule.on) SectionCard("Plan") {
-            LabeledRow("Day 1", fmt.format(schedule.start))
-            LabeledRow("Last day", "Day ${schedule.courseDays}, ${fmt.format(schedule.endDate)}")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ pickTime = "am" }) { Text("Morning ${tf.format(schedule.amTime)}") }
-                OutlinedButton({ pickTime = "pm" }) { Text("Evening ${tf.format(schedule.pmTime)}") }
-            }
-            CardLink({ showPlan = !showPlan }) { Text(if (showPlan) "Hide course details" else "Change course details") }
-            if (showPlan) {
-                OutlinedButton({ pickStart = true }) { Text("Change start date") }
-                StepRow("Course length (days)", schedule.courseDays, 7, 200, 7) {
-                    // Phases stay inside the course when it gets shorter.
-                    val p2 = schedule.phase2End.coerceAtMost(it)
-                    prefs.setSchedule(schedule.copy(courseDays = it, phase2End = p2, phase1End = schedule.phase1End.coerceAtMost(p2)))
-                }
-                StepRow("Phase 1 ends on day", schedule.phase1End, 1, schedule.phase2End, 1) { prefs.setSchedule(schedule.copy(phase1End = it)) }
-                StepRow("Phase 2 ends on day", schedule.phase2End, schedule.phase1End, schedule.courseDays, 1) { prefs.setSchedule(schedule.copy(phase2End = it)) }
-                val ranges = listOf("Days 1–${schedule.phase1End}", "Days ${schedule.phase1End + 1}–${schedule.phase2End}", "Days ${schedule.phase2End + 1}–${schedule.courseDays}")
-                schedule.mg.forEachIndexed { i, (am, pm) ->
-                    Text(ranges[i], fontWeight = FontWeight.SemiBold, fontSize = Type.small)
-                    MgChoice("Morning", am) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = v to pm })) }
-                    MgChoice("Evening", pm) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = am to v })) }
-                }
-                TextButton({ prefs.setSchedule(DoseSchedule(schedule.start, amTime = schedule.amTime, pmTime = schedule.pmTime)) }) { Text("Reset to the usual 12-week plan") }
-            }
-            Text("Always follow your doctor's prescription.", color = Muted, fontSize = Type.caption)
-        }
+        if (schedule.on) Note("Always follow your doctor's prescription.")
 
         if (doses.isNotEmpty()) SectionCard("Dose log") {
-            doses.take(21).forEach { d ->
-                LabeledRow(
-                    "Day ${d.day} · ${if (d.key.endsWith("AM")) "morning" else "evening"} · ${Doses.formatMg(d.mg)}",
-                    if (d.status == DoseStatus.TAKEN) "Taken ${tf.format(Instant.ofEpochMilli(d.actedAt).atZone(zone))}" else "Skipped",
-                )
+            doses.take(if (allDoses) 21 else 5).forEach { d ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text("Day ${d.day} · ${if (d.key.endsWith("AM")) "morning" else "evening"} · ${Doses.formatMg(d.mg)}", Modifier.weight(1f), fontSize = Type.small)
+                    Text(
+                        if (d.status == DoseStatus.TAKEN) "Taken ${tf.format(Instant.ofEpochMilli(d.actedAt).atZone(zone))}" else "Skipped",
+                        color = Muted, fontSize = Type.small,
+                    )
+                }
             }
+            if (!allDoses && doses.size > 5) CardLink({ allDoses = true }) { Text("Show more") }
         }
-        Spacer(Modifier.height(8.dp))
     }
 
     if (stockDialog) {
@@ -194,7 +145,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                     NumberBox("Tablets left", count) { count = it }
                     Text("Strength per tablet", color = Muted, fontSize = Type.small)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0.5, 1.0).forEach { v -> FilterChip(mg == v, { mg = v }, { Text(Doses.formatMg(v)) }) }
+                        listOf(0.5, 1.0).forEach { v -> ChoiceChip(Doses.formatMg(v), mg == v) { mg = v } }
                     }
                 }
             },
@@ -208,41 +159,49 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             dismissButton = { TextButton({ stockDialog = false }) { Text("Cancel") } },
         )
     }
-    if (pickStart) {
-        val st = rememberDatePickerState(schedule.start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pickStart = false },
-            confirmButton = {
-                TextButton({
-                    st.selectedDateMillis?.let { prefs.setSchedule(schedule.copy(start = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate())) }
-                    pickStart = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pickStart = false }) { Text("Cancel") } },
-        ) { DatePicker(st) }
-    }
+    if (pickStart) DateDialog(schedule.start, { pickStart = false }) { prefs.setSchedule(schedule.copy(start = it)) }
     pickTime?.let { which ->
-        val t = if (which == "am") schedule.amTime else schedule.pmTime
-        val st = rememberTimePickerState(t.hour, t.minute, false)
-        AlertDialog(
-            onDismissRequest = { pickTime = null },
-            confirmButton = {
-                TextButton({
-                    val nt = LocalTime.of(st.hour, st.minute)
-                    prefs.setSchedule(if (which == "am") schedule.copy(amTime = nt) else schedule.copy(pmTime = nt))
-                    pickTime = null
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pickTime = null }) { Text("Cancel") } },
-            text = { TimePicker(st) },
-        )
+        TimeDialog(if (which == "am") schedule.amTime else schedule.pmTime, { pickTime = null }) {
+            prefs.setSchedule(if (which == "am") schedule.copy(amTime = it) else schedule.copy(pmTime = it))
+        }
     }
+}
+
+/** The length of the course, its three phases and the dose in each. */
+@Composable
+private fun CoursePlan(schedule: DoseSchedule, modifier: Modifier, onBack: () -> Unit) = SubPage("Course plan", "Varenicline", modifier, onBack = onBack) {
+    val prefs = BatbloomApp.instance.prefs
+    Group {
+        val days = schedule.courseDays
+        // Phases stay inside the course when it gets shorter.
+        val setDays = { d: Int ->
+            val p2 = schedule.phase2End.coerceAtMost(d)
+            prefs.setSchedule(schedule.copy(courseDays = d, phase2End = p2, phase1End = schedule.phase1End.coerceAtMost(p2)))
+        }
+        StepLine("Length", "$days days", days > 7, days < 200, { setDays((days - 7).coerceAtLeast(7)) }) { setDays((days + 7).coerceAtMost(200)) }
+        RowLine()
+        val p1 = schedule.phase1End
+        val p2 = schedule.phase2End
+        StepLine("Phase 1 ends", "Day $p1", p1 > 1, p1 < p2, { prefs.setSchedule(schedule.copy(phase1End = p1 - 1)) }) { prefs.setSchedule(schedule.copy(phase1End = p1 + 1)) }
+        RowLine()
+        StepLine("Phase 2 ends", "Day $p2", p2 > p1, p2 < days, { prefs.setSchedule(schedule.copy(phase2End = p2 - 1)) }) { prefs.setSchedule(schedule.copy(phase2End = p2 + 1)) }
+    }
+    val ranges = listOf("Days 1–${schedule.phase1End}", "Days ${schedule.phase1End + 1}–${schedule.phase2End}", "Days ${schedule.phase2End + 1}–${schedule.courseDays}")
+    schedule.mg.forEachIndexed { i, (am, pm) ->
+        SectionCard(ranges[i]) {
+            MgChoice("Morning", am) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = v to pm })) }
+            MgChoice("Evening", pm) { v -> prefs.setSchedule(schedule.copy(mg = schedule.mg.toMutableList().also { it[i] = am to v })) }
+        }
+    }
+    Group { ActionRow("Reset to the usual 12-week plan") { prefs.setSchedule(DoseSchedule(schedule.start, amTime = schedule.amTime, pmTime = schedule.pmTime)) } }
+    Note("Always follow your doctor's prescription.")
 }
 
 @Composable
 private fun MgChoice(label: String, mg: Double, onChange: (Double) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, Modifier.weight(1f), fontSize = Type.small, color = Muted)
-        listOf(0.0, 0.5, 1.0).forEach { v -> FilterChip(mg == v, { onChange(v) }, { Text(if (v == 0.0) "None" else Doses.formatMg(v), fontSize = Type.caption) }) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Text(label, fontSize = Type.small, color = Muted)
+        val options = listOf(0.0, 0.5, 1.0)
+        Segments(options.map { if (it == 0.0) "None" else Doses.formatMg(it) }, options.indexOf(mg)) { onChange(options[it]) }
     }
 }

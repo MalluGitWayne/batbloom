@@ -15,16 +15,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,9 +38,7 @@ import com.malluwayne.batbloom.quit.DoseAlarms
 import com.malluwayne.batbloom.quit.QuitMath
 import com.malluwayne.batbloom.stats.Treat
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -303,28 +296,8 @@ private fun QuitSetupDialog(firstRun: Boolean, onClose: (Boolean) -> Unit) {
             }
         },
     )
-    if (pickDate) {
-        val st = rememberDatePickerState((quit ?: java.time.LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pickDate = false },
-            confirmButton = {
-                TextButton({
-                    st.selectedDateMillis?.let { prefs.setQuitDate(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                    pickDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton({ pickDate = false }) { Text("Cancel") } },
-        ) { DatePicker(st) }
-    }
-    if (pickTime) {
-        val st = rememberTimePickerState(quitTime.hour, quitTime.minute, false)
-        AlertDialog(
-            onDismissRequest = { pickTime = false },
-            confirmButton = { TextButton({ prefs.setQuitTime(LocalTime.of(st.hour, st.minute)); pickTime = false }) { Text("OK") } },
-            dismissButton = { TextButton({ pickTime = false }) { Text("Cancel") } },
-            text = { TimePicker(st) },
-        )
-    }
+    if (pickDate) DateDialog(quit ?: java.time.LocalDate.now(), { pickDate = false }) { prefs.setQuitDate(it) }
+    if (pickTime) TimeDialog(quitTime, { pickTime = false }) { prefs.setQuitTime(it) }
 }
 
 @Composable

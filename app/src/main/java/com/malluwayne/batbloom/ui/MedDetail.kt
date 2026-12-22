@@ -2,21 +2,17 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,10 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
@@ -42,11 +36,11 @@ import com.malluwayne.batbloom.meds.Frequency
 import com.malluwayne.batbloom.meds.MedForm
 import com.malluwayne.batbloom.meds.MedSchedule
 import com.malluwayne.batbloom.meds.Meds
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 
 // One medication: schedule, supply, last 7 days, history, archive and delete.
@@ -63,49 +57,51 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
     var confirmDelete by remember { mutableStateOf(false) }
     val fmt = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a")
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BackLink("Medications", onBack)
-            Spacer(Modifier.weight(1f))
+    var allHistory by remember { mutableStateOf(false) }
+    SubPage(
+        m.name, "Medications", modifier, listOf(MedForm.of(m.form).label, MedSchedule.strengthLabel(m)).filter { it.isNotBlank() }.joinToString(" · "),
+        art = { PillArt(m, 72.dp) },
+        actions = {
             TextButton(onEdit) { Text("Edit") }
-        }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            PillArt(m, 120.dp)
-            Text(m.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 10.dp))
-            Text(listOf(MedForm.of(m.form).label, MedSchedule.strengthLabel(m)).filter { it.isNotBlank() }.joinToString(" · "), color = Muted)
-        }
-        if (!m.archived && MedSchedule.finished(m, today)) SectionCard {
-            Text("Course finished 🎉", fontWeight = FontWeight.Bold)
-            Text("The last dose was on ${DateTimeFormatter.ofPattern("d MMM").format(MedSchedule.courseEnd(m))}. Archive it to keep the history and clear it from your list.", color = Muted, fontSize = Type.small)
-            Button({ BatbloomApp.instance.appScope.launch { Meds.setArchived(ctx, m, true) }; onBack() }) { Text("Archive") }
+            Box {
+                var menu by remember { mutableStateOf(false) }
+                IconButton({ menu = true }) { Icon(Lucide.More, "More") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text(if (m.archived) "Unarchive" else "Archive") }, {
+                        menu = false; app.appScope.launch { Meds.setArchived(ctx, m, !m.archived) }; onBack()
+                    })
+                    DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menu = false; confirmDelete = true })
+                }
+            }
+        },
+        onBack = onBack,
+    ) {
+        if (!m.archived && MedSchedule.finished(m, today)) SectionCard("Course finished") {
+            Note("The last dose was on ${DateTimeFormatter.ofPattern("d MMM").format(MedSchedule.courseEnd(m))}. Archive it to keep the history and clear it from your list.")
+            PrimaryButton("Archive") { app.appScope.launch { Meds.setArchived(ctx, m, true) }; onBack() }
         }
         SectionCard("Schedule") {
+            val day = DateTimeFormatter.ofPattern("d MMM yyyy")
             Text(MedSchedule.summary(m))
-            parseQtyLine(m)?.let { Text(it, color = Muted, fontSize = Type.small) }
-            Text("From " + DateTimeFormatter.ofPattern("d MMM yyyy").format(LocalDate.parse(m.startDate)) + (m.endDate?.let { " until " + DateTimeFormatter.ofPattern("d MMM yyyy").format(LocalDate.parse(it)) } ?: ""), color = Muted, fontSize = Type.small)
-            m.notes?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = Type.small) }
-        }
-        history.firstOrNull { it.status == DoseStatus.TAKEN }?.let { last ->
-            SectionCard {
-                Text("Last taken", color = Muted, fontSize = Type.caption, fontWeight = FontWeight.SemiBold)
-                Text(
-                    sinceLabel(System.currentTimeMillis() - last.actedAt) + " · " + fmt.format(Instant.ofEpochMilli(last.actedAt).atZone(zone)),
-                    fontWeight = FontWeight.SemiBold,
-                )
+            Column {
+                parseQtyLine(m)?.let { Note(it) }
+                Note("From " + day.format(LocalDate.parse(m.startDate)) + (m.endDate?.let { " until " + day.format(LocalDate.parse(it)) } ?: ""))
             }
+            m.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
         }
-        SectionCard("Supply") {
+        Group {
             val supply = remember(m, today, history) { MedSchedule.supply(m, today, com.malluwayne.batbloom.meds.DoseLogs(history)) }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { stockDialog = true }) {
-                Text(
-                    if (m.stock < 0) "Not tracked · tap to add how many you have" else MedSchedule.supplyText(m, supply),
-                    color = if (supply != null && !supply.enough && (supply.days <= 7 || supply.doses == 0)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
+            val short = supply != null && !supply.enough && (supply.days <= 7 || supply.doses == 0)
+            NavRow(
+                "Supply", if (m.stock < 0) "Not tracked. Add how many you have." else MedSchedule.supplyText(m, supply),
+                subtitleColor = if (short) MaterialTheme.colorScheme.error else Muted,
+            ) { stockDialog = true }
+            history.firstOrNull { it.status == DoseStatus.TAKEN }?.let { last ->
+                RowLine()
+                NavRow(
+                    "Last taken", sinceLabel(System.currentTimeMillis() - last.actedAt) + " · " + fmt.format(Instant.ofEpochMilli(last.actedAt).atZone(zone)),
+                    onClick = null,
                 )
-                Chevron()
             }
         }
         if (Frequency.of(m.frequency) != Frequency.AsNeeded) {
@@ -119,8 +115,8 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(DateTimeFormatter.ofPattern("MMMM yyyy").format(month), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.IconButton({ month = month.minusMonths(1) }, enabled = month > first) { androidx.compose.material3.Icon(Lucide.Left, "Previous month") }
-                    androidx.compose.material3.IconButton({ month = month.plusMonths(1) }, enabled = month < java.time.YearMonth.from(today)) { androidx.compose.material3.Icon(Lucide.Right, "Next month") }
+                    IconButton({ month = month.minusMonths(1) }, enabled = month > first) { Icon(Lucide.Left, "Previous month") }
+                    IconButton({ month = month.plusMonths(1) }, enabled = month < java.time.YearMonth.from(today)) { Icon(Lucide.Right, "Next month") }
                 }
                 var dayShown by remember { mutableStateOf<LocalDate?>(null) }
                 MonthDots(month, today, onDay = { dayShown = it }) { d ->
@@ -136,21 +132,14 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
         }
         SectionCard("History") {
             if (history.isEmpty()) Text("Nothing logged yet", color = Muted)
-            history.take(30).forEach { l ->
+            history.take(if (allHistory) 30 else 5).forEach { l ->
                 Row {
                     Text(fmt.format(Instant.ofEpochMilli(l.actedAt).atZone(zone)), modifier = Modifier.weight(1f), fontSize = Type.small)
-                    Text(
-                        if (l.status == DoseStatus.TAKEN) "Taken · ${MedSchedule.qtyLabel(m, l.quantity)}" else "Skipped",
-                        color = if (l.status == DoseStatus.TAKEN) Accent else Muted, fontSize = Type.small,
-                    )
+                    Text(if (l.status == DoseStatus.TAKEN) "Taken · ${MedSchedule.qtyLabel(m, l.quantity)}" else "Skipped", color = Muted, fontSize = Type.small)
                 }
             }
+            if (!allHistory && history.size > 5) CardLink({ allHistory = true }) { Text("Show more") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton({ BatbloomApp.instance.appScope.launch { Meds.setArchived(ctx, m, !m.archived) }; onBack() }) { Text(if (m.archived) "Unarchive" else "Archive") }
-            TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-        }
-        Spacer(Modifier.height(8.dp))
     }
     if (stockDialog) {
         var text by remember { mutableStateOf(if (m.stock >= 0) MedSchedule.fmtQty(m.stock) else "") }

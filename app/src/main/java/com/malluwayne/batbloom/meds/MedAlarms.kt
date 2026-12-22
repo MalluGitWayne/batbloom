@@ -28,26 +28,45 @@ object Meds {
     private fun app(context: Context) = context.applicationContext as BatbloomApp
     private fun dao(context: Context) = app(context).db.meds()
 
-    suspend fun save(context: Context, m: MedEntity): Long {
-        val old = if (m.id == 0L) null else dao(context).get(m.id)
-        val id = if (m.id == 0L) dao(context).insert(m) else { dao(context).update(m); m.id }
-        // A reminder still showing for a time that's no longer in the schedule can't log anything: take it away.
-        if (old != null) {
-            val today = java.time.LocalDate.now()
-            MedSchedule.dosesOn(listOf(old), today.minusDays(1)).plus(MedSchedule.dosesOn(listOf(old), today)).forEach { MedAlarms.clearIfDone(context, it.at) }
+    /**
+     * Adds or updates a medication. The supply of one that exists is only written with [setStock]: [m] was read when
+     * the editor opened, and doses logged since (from a reminder or the widget) have already come off it.
+     */
+    suspend fun save(context: Context, m: MedEntity, setStock: Boolean = false): Long {
+        var old: MedEntity? = null
+        val id = logLock.withLock {
+            if (m.id == 0L) return@withLock dao(context).insert(m)
+            old = dao(context).get(m.id)
+            dao(context).update(if (setStock) m else m.copy(stock = old?.stock ?: m.stock))
+            m.id
         }
+        // A reminder still showing for a time that's no longer in the schedule can't log anything: take it away.
+        clearOldReminders(context, old)
         MedAlarms.scheduleNext(context)
         return id
     }
 
+    private suspend fun clearOldReminders(context: Context, old: MedEntity?) {
+        val today = java.time.LocalDate.now()
+        MedSchedule.dosesOn(listOfNotNull(old), today.minusDays(1)).plus(MedSchedule.dosesOn(listOfNotNull(old), today)).forEach { MedAlarms.clearIfDone(context, it.at) }
+    }
+
+    /** Sets how many are left (negative: don't count them), and nothing else. */
+    suspend fun setStock(context: Context, id: Long, stock: Double) = logLock.withLock { dao(context).setStock(id, stock) }
+
     suspend fun delete(context: Context, id: Long) {
-        dao(context).logIdsFor(id).forEach { StockShort.take(context, "m$it") }
-        dao(context).deleteLogsFor(id); dao(context).delete(id)
+        val old = dao(context).get(id)
+        logLock.withLock {
+            dao(context).logIdsFor(id).forEach { StockShort.take(context, "m$it") }
+            dao(context).deleteLogsFor(id); dao(context).delete(id)
+        }
+        clearOldReminders(context, old)
         MedAlarms.scheduleNext(context)
     }
 
     suspend fun setArchived(context: Context, m: MedEntity, archived: Boolean) {
-        dao(context).update(m.copy(archived = archived))
+        logLock.withLock { dao(context).setArchived(m.id, archived) }
+        clearOldReminders(context, m)
         MedAlarms.scheduleNext(context)
     }
 
@@ -109,7 +128,12 @@ object Meds {
         val wasTaken = before?.status == DoseStatus.TAKEN
         val isTaken = status == DoseStatus.TAKEN
         if (isTaken && !wasTaken) takeOff(context, dose.med.id, logId, dose.qty)
-        else if (wasTaken && !isTaken) giveBack(context, dose.med.id, before!!.id, before.quantity)
+        else if (wasTaken && !isTaken) giveBack(context, dose.med.id, before.id, before.quantity)
+        // The amount was edited after it was logged, and it's now logged again with the new amount.
+        else if (isTaken && before!!.quantity != dose.qty) {
+            giveBack(context, dose.med.id, before.id, before.quantity)
+            takeOff(context, dose.med.id, logId, dose.qty)
+        }
         MedAlarms.clearIfDone(context, dose.at)
         changed(context)
     }
@@ -130,7 +154,7 @@ object Meds {
         changed(context)
     }
 
-    suspend fun logAsNeeded(context: Context, m: MedEntity, qty: Double, at: Long = System.currentTimeMillis()) {
+    suspend fun logAsNeeded(context: Context, m: MedEntity, qty: Double, at: Long = System.currentTimeMillis()) = logLock.withLock {
         val logId = dao(context).log(MedLogEntity(0, m.id, null, DoseStatus.TAKEN, qty, at))
         takeOff(context, m.id, logId, qty)
         changed(context)
@@ -239,6 +263,8 @@ object MedAlarms {
     }
 
     suspend fun notifyDue(context: Context, at: LocalDateTime, followUp: Boolean) {
+        // A follow-up or snooze set before reminders (or the Meds tab) were switched off still arrives: ignore it.
+        if (!app(context).prefs.reminders.value || !app(context).prefs.medsTab.value) return
         val open = Meds.openAt(context, at)
         if (open.isEmpty()) return
         val time = DateTimeFormatter.ofPattern("h:mm a").format(at)
@@ -360,6 +386,8 @@ object MedAlarms {
     }
 
     suspend fun postRoundup(context: Context) {
+        val p = app(context).prefs
+        if (!p.reminders.value || !p.roundup.value || !p.medsTab.value) return
         val names = unloggedToday(context)
         if (names.isEmpty()) return
         val openApp = PendingIntent.getActivity(

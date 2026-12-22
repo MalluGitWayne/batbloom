@@ -123,6 +123,8 @@ object DoseAlarms {
 
     fun notifyDose(context: Context, slot: DoseSlot) {
         val prefs = app(context).prefs
+        // A follow-up or snooze set before reminders were switched off still arrives: ignore it.
+        if (!prefs.reminders.value) return
         val s = prefs.schedule.value
         val strength = prefs.tabletStrength.value
         val tablets = Doses.tablets(slot.mg, strength)

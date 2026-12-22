@@ -174,7 +174,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                     // Empty means "don't track". Something that isn't a number (a lone ".") keeps the dialog open.
                     val v = text.toDoubleOrNull()
                     if (text.isNotBlank() && v == null) return@TextButton
-                    BatbloomApp.instance.appScope.launch { Meds.save(ctx, m.copy(stock = v ?: -1.0)) }
+                    BatbloomApp.instance.appScope.launch { Meds.setStock(ctx, m.id, v ?: -1.0) }
                     stockDialog = false
                 }) { Text("Save") }
             },

@@ -106,6 +106,9 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
     var notes by remember { mutableStateOf(start.notes ?: "") }
     var stock by remember { mutableStateOf(if (start.stock >= 0) MedSchedule.fmtQty(start.stock) else "") }
 
+    // Whether the supply was typed over here (a draft reopened later remembers that it was).
+    var stockEdited by remember { mutableStateOf(MedDraft.stockEdited(ctx, start.id)) }
+
     fun build() = start.copy(
         name = name.trim(), form = form.name, strength = strength.toDoubleOrNull() ?: 0.0, unit = unit,
         shape = shape, color1 = c1, color2 = c2, background = bg, notes = notes.trim().ifBlank { null },
@@ -115,9 +118,17 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
         startDate = startDate.toString(), endDate = endDate?.toString(), stock = stock.trim().toDoubleOrNull() ?: -1.0,
     )
 
+    fun store() {
+        com.malluwayne.batbloom.Nav.wantNotifications(ctx)
+        val m = build()
+        val setStock = stockEdited
+        BatbloomApp.instance.appScope.launch { Meds.save(ctx, m, setStock) }
+        onClose()
+    }
+
     // Kept on disk as you go, so Android closing the app (or recreating the screen) half-way through doesn't lose it.
     val draft = build()
-    LaunchedEffect(draft, step) { MedDraft.save(ctx, draft, step) }
+    LaunchedEffect(draft, step, stockEdited) { MedDraft.save(ctx, draft, step, stockEdited) }
     // Leaving for another tab drops it, as before; the screen merely being recreated keeps it.
     DisposableEffect(Unit) { onDispose { if (com.malluwayne.batbloom.Nav.tab.value != com.malluwayne.batbloom.Nav.MEDS) MedDraft.clear(ctx) } }
 
@@ -143,7 +154,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (!isNew) TextButton({ com.malluwayne.batbloom.Nav.wantNotifications(ctx); BatbloomApp.instance.appScope.launch { Meds.save(ctx, build()) }; onClose() }, enabled = name.isNotBlank() && scheduleOk) { Text("Save") }
+            if (!isNew) TextButton({ store() }, enabled = name.isNotBlank() && scheduleOk) { Text("Save") }
             else Spacer(Modifier.size(64.dp, 1.dp))
         }
         Column(
@@ -195,7 +206,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
                         Text(MedSchedule.summary(build()), color = Muted, fontSize = 13.sp)
                     }
                     OutlinedTextField(
-                        stock, { stock = decimalInput(it) }, Modifier.fillMaxWidth(), singleLine = true,
+                        stock, { stock = decimalInput(it); stockEdited = true }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("How many ${form.unitWord}s you have (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes (optional)") }, minLines = 2)
@@ -221,7 +232,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
         Button(
             {
                 if (step < steps.lastIndex) step++
-                else { com.malluwayne.batbloom.Nav.wantNotifications(ctx); BatbloomApp.instance.appScope.launch { Meds.save(ctx, build()) }; onClose() }
+                else store()
             },
             Modifier.fillMaxWidth().padding(vertical = 8.dp), enabled = canNext,
         ) { Text(if (step < steps.lastIndex) "Next" else if (isNew) "Add medication" else "Save") }
@@ -473,8 +484,14 @@ internal fun decimalInput(s: String): String {
 internal object MedDraft {
     private fun sp(c: android.content.Context) = c.getSharedPreferences("med_draft", android.content.Context.MODE_PRIVATE)
 
-    fun save(c: android.content.Context, m: MedEntity, step: Int) =
-        sp(c).edit { putString("med", com.malluwayne.batbloom.data.Backup.medToJson(m).toString()).putInt("step", step) }
+    fun save(c: android.content.Context, m: MedEntity, step: Int, stockEdited: Boolean = false) =
+        sp(c).edit {
+            putString("med", com.malluwayne.batbloom.data.Backup.medToJson(m).toString()).putInt("step", step)
+                .putLong("id", m.id).putBoolean("stock_edited", stockEdited)
+        }
+
+    /** Whether the open draft of medication [id] has a supply typed into it. */
+    fun stockEdited(c: android.content.Context, id: Long): Boolean = sp(c).getLong("id", -1L) == id && sp(c).getBoolean("stock_edited", false)
 
     /** The draft left open and its step, or null (also when it can't be read). */
     fun load(c: android.content.Context): Pair<MedEntity, Int>? {

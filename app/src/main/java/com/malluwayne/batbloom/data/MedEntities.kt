@@ -70,6 +70,7 @@ interface MedDao {
     @Query("SELECT * FROM meds") suspend fun allNow(): List<MedEntity>
     @Query("SELECT * FROM meds WHERE id = :id") suspend fun get(id: Long): MedEntity?
     @Query("UPDATE meds SET stock = :stock WHERE id = :id") suspend fun setStock(id: Long, stock: Double)
+    @Query("UPDATE meds SET archived = :archived WHERE id = :id") suspend fun setArchived(id: Long, archived: Boolean)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun log(l: MedLogEntity): Long
     @Query("SELECT * FROM med_log WHERE medId = :medId AND slot = :slot") suspend fun logFor(medId: Long, slot: String): MedLogEntity?

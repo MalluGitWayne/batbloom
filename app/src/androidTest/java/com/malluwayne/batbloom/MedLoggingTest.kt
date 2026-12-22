@@ -11,6 +11,8 @@ import com.malluwayne.batbloom.meds.MedAlarms
 import com.malluwayne.batbloom.meds.MedDose
 import com.malluwayne.batbloom.meds.MedSchedule
 import com.malluwayne.batbloom.meds.Meds
+import com.malluwayne.batbloom.quit.DoseAlarms
+import com.malluwayne.batbloom.quit.DoseSlot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -20,7 +22,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
-import org.junit.Ignore
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -82,14 +83,31 @@ class MedLoggingTest {
         assertTrue("no second reminder", !showing("medications") && !showing("Test med"))
     }
 
-    // --- Bugs found in the December 2026 review. Each states the right behaviour and fails today: remove its
-    // @Ignore when the bug is fixed. ---
+    // --- Bugs found and fixed in the December 2026 review ---
 
-    @Ignore("Known bug, not fixed yet") @Test fun savingAnOpenEditorKeepsADoseLoggedMeanwhile() = runBlocking {
+    @Test fun savingAnOpenEditorKeepsADoseLoggedMeanwhile() = runBlocking {
         val opened = add() // what the editor read when it opened
         Meds.mark(ctx, dose(), DoseStatus.TAKEN) // from the notification
         Meds.save(ctx, opened.copy(notes = "after food"))
         assertEquals(9.0, med().stock, 0.0)
+        assertEquals("after food", med().notes)
+        // Archiving from a screen read earlier doesn't touch the supply either; typing a new one does.
+        Meds.setArchived(ctx, opened, true)
+        assertEquals(9.0, med().stock, 0.0)
+        assertTrue(med().archived)
+        Meds.save(ctx, opened.copy(stock = 30.0), setStock = true)
+        assertEquals(30.0, med().stock, 0.0)
+    }
+
+    @Test fun loggingAgainAfterTheAmountChangedCorrectsTheStock() = runBlocking {
+        add()
+        Meds.mark(ctx, dose(), DoseStatus.TAKEN)
+        Meds.save(ctx, med().copy(times = "00:00*2"))
+        assertEquals(9.0, med().stock, 0.0) // editing alone changes nothing
+        Meds.mark(ctx, dose(), DoseStatus.TAKEN)
+        assertEquals(8.0, med().stock, 0.0)
+        Meds.undo(ctx, app.db.meds().logFor(id, dose().slot)!!.id)
+        assertEquals(10.0, med().stock, 0.0)
     }
 
     @Test fun changingTheTimeKeepsTodaysDoseLogged() = runBlocking {
@@ -106,7 +124,7 @@ class MedLoggingTest {
         assertEquals(1, Meds.openAt(ctx, today.atTime(0, 5)).size)
     }
 
-    @Ignore("Known bug, not fixed yet") @Test fun asNeededDosesLoggedTogetherAllComeOffTheStock() = runBlocking {
+    @Test fun asNeededDosesLoggedTogetherAllComeOffTheStock() = runBlocking {
         val m = add(stock = 100.0, frequency = "AsNeeded")
         val jobs = List(20) { app.appScope.launch(Dispatchers.IO) { Meds.logAsNeeded(ctx, m, 1.0) } }
         jobs.forEach { it.join() }
@@ -130,7 +148,7 @@ class MedLoggingTest {
         }
     }
 
-    @Ignore("Known bug, not fixed yet") @Test fun noReminderAfterRemindersAreTurnedOff() = runBlocking {
+    @Test fun noReminderAfterRemindersAreTurnedOff() = runBlocking {
         add()
         val was = app.prefs.reminders.value
         try {
@@ -138,6 +156,8 @@ class MedLoggingTest {
             // A follow-up alarm set before the switch was turned off.
             MedAlarms.notifyDue(ctx, dose().at, followUp = true)
             assertTrue("reminder shown with reminders off", !showing("medications"))
+            DoseAlarms.notifyDose(ctx, DoseSlot(today, false, 1.0, 1))
+            assertTrue("course reminder shown with reminders off", !showing("Varenicline"))
         } finally {
             app.prefs.setReminders(was)
         }

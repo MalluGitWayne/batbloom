@@ -76,10 +76,11 @@ class MedLoggingTest {
     @Test fun aLoggedDoseIsNotRemindedAgain() = runBlocking {
         add()
         MedAlarms.notifyDue(ctx, dose().at, followUp = false)
-        assertTrue("reminder shows", showing("Time for Test med"))
+        waitUntil { showing("Time for Test med") } // Android shows it a moment later
         Meds.mark(ctx, dose(), DoseStatus.TAKEN)
         waitUntil { !showing("Time for Test med") }
         MedAlarms.notifyDue(ctx, dose().at, followUp = true)
+        Thread.sleep(500) // time for a wrong one to appear
         assertTrue("no second reminder", !showing("medications") && !showing("Test med"))
     }
 

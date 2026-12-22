@@ -2,6 +2,7 @@
 
 package com.malluwayne.batbloom.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,12 +24,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,11 +69,15 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 // Three steps: what it is, when you take it, then a review (where its look, supply and notes are optional extras).
+private const val MAX_NAME = 60
 private val steps = listOf("What", "Schedule", "Review")
 
-/** Adding or editing a medication, one question per page like the Health app. */
+/**
+ * Adding or editing a medication, one question per page like the Health app. [fromDraft]: [start] is what was typed
+ * earlier and not saved yet. [onClose] also forgets the draft.
+ */
 @Composable
-fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose: () -> Unit) {
+fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraft: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val isNew = start.id == 0L
@@ -114,8 +119,14 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
         times = if (freq == Frequency.Taper) MedSchedule.formatPhases(phases.map { it.copy(times = mergeTimes(it.times)) }) else MedSchedule.formatTimes(mergeTimes(times)),
         startDate = startDate.toString(), endDate = endDate?.toString(), stock = stock.trim().toDoubleOrNull() ?: -1.0,
     )
+    // The form as it opened (what was saved, written the way the form writes it): to know if anything changed.
+    val opened = remember { build() }
 
+    // Saved once, however fast it's tapped.
+    var saved by remember { mutableStateOf(false) }
     fun store() {
+        if (saved) return
+        saved = true
         com.malluwayne.batbloom.Nav.wantNotifications(ctx)
         val m = build()
         val setStock = stockEdited
@@ -123,11 +134,22 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
         onClose()
     }
 
-    // Kept on disk as you go, so Android closing the app (or recreating the screen) half-way through doesn't lose it.
+    // Kept on disk as you go, so opening another tab or Android closing the app half-way through doesn't lose it.
     val draft = build()
-    LaunchedEffect(draft, step, stockEdited) { MedDraft.save(ctx, draft, step, stockEdited) }
-    // Leaving for another tab drops it, as before; the screen merely being recreated keeps it.
-    DisposableEffect(Unit) { onDispose { if (com.malluwayne.batbloom.Nav.tab.value != com.malluwayne.batbloom.Nav.MEDS) MedDraft.clear(ctx) } }
+    var typed by remember { mutableStateOf(fromDraft) }
+    LaunchedEffect(draft, stockEdited) { if (draft != opened) typed = true }
+    LaunchedEffect(draft, step, stockEdited, typed) { if (typed) MedDraft.save(ctx, draft, step, stockEdited) }
+    var askDiscard by remember { mutableStateOf(false) }
+    // Back goes one step back; from the first step it leaves, asking first if something was typed.
+    val back: () -> Unit = { if (step > 0) step-- else if (typed) askDiscard = true else onClose() }
+    BackHandler { back() }
+    if (askDiscard) AlertDialog(
+        onDismissRequest = { askDiscard = false },
+        title = { Text(if (isNew) "Discard this medication?" else "Discard your changes?") },
+        text = { Text("What you typed here isn't saved yet.") },
+        confirmButton = { TextButton({ askDiscard = false; onClose() }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ askDiscard = false }) { Text("Keep editing") } },
+    )
 
     val scheduleOk = when (freq) {
         Frequency.AsNeeded -> true
@@ -144,7 +166,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
     Column(modifier.fillMaxSize().padding(Space.m), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = ContentWidth).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                if (step == 0) TextButton(onClose, contentPadding = PaddingValues(end = 12.dp)) { Text("Cancel") } else BackLink("Back") { step-- }
+                if (step == 0) TextButton(back, contentPadding = PaddingValues(end = 12.dp)) { Text("Cancel") } else BackLink("Back", back)
             }
             Text("Step ${step + 1} of ${steps.size}", color = Muted, fontSize = Type.small)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -159,7 +181,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
                 0 -> {
                     Title(if (isNew) "New medication" else "Edit medication", "The name on the box, what kind it is, and its strength if you know it.")
                     OutlinedTextField(
-                        name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+                        name, { name = it.take(MAX_NAME) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     duplicate?.let { DuplicateNote(it) }
@@ -169,7 +191,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
                     }
                     Label("Strength (optional)")
                     OutlinedTextField(
-                        strength, { strength = decimalInput(it) }, Modifier.fillMaxWidth(), singleLine = true,
+                        strength, { strength = decimalInput(it).take(8) }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("For example 500") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -193,7 +215,7 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
                         Box(Modifier.weight(1f)) { Title("Review details", null) }
                         if (!look) PillArt(form, shape, Color(c1), Color(c2), Color(bg), 72.dp)
                     }
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Display name") })
+                    OutlinedTextField(name, { name = it.take(MAX_NAME) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Display name") })
                     duplicate?.let { DuplicateNote(it) }
                     Group {
                         InfoRow("Type", form.label)
@@ -202,10 +224,10 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, onClose:
                         NavRow("Schedule", MedSchedule.summary(build())) { step = 1 }
                     }
                     OutlinedTextField(
-                        stock, { stock = decimalInput(it); stockEdited = true }, Modifier.fillMaxWidth(), singleLine = true,
+                        stock, { stock = decimalInput(it).take(7); stockEdited = true }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("How many ${form.unitWord}s you have (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
-                    OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes (optional)") }, minLines = 2)
+                    OutlinedTextField(notes, { notes = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("Notes (optional)") }, minLines = 2)
                     if (!look) CardLink({ look = true }) { Text("Change how it looks") }
                     if (look) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PillArt(form, shape, Color(c1), Color(c2), Color(bg), 96.dp) }
@@ -419,8 +441,7 @@ internal fun decimalInput(s: String): String {
 }
 /**
  * The medication being added or edited, kept on disk while the editor is open. If Android closes the app half-way
- * through (or the screen is recreated), the Meds tab opens it again where you were. Cancel, Back, Save and leaving
- * for another tab clear it.
+ * through, or you open another tab, the Meds tab offers it again. Saving or discarding clears it.
  */
 internal object MedDraft {
     private fun sp(c: android.content.Context) = c.getSharedPreferences("med_draft", android.content.Context.MODE_PRIVATE)

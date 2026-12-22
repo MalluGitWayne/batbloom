@@ -59,10 +59,10 @@ import java.time.ZoneOffset
 
 /** A scrolling page: side margins, and no wider than [ContentWidth] on tablets. */
 @Composable
-fun Page(modifier: Modifier = Modifier, centred: Boolean = false, gap: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
+fun Page(modifier: Modifier = Modifier, centred: Boolean = false, gap: Dp = 0.dp, scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     Box(modifier.fillMaxSize(), contentAlignment = if (centred) Alignment.Center else Alignment.TopCenter) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.m, vertical = Space.m),
+            Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = Space.m, vertical = Space.m),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(

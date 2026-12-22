@@ -84,12 +84,13 @@ class MainActivity : ComponentActivity() {
             // Another app can send this too (launchers must be able to open the activity), so starting a session
             // takes Batbloom's own mark; without it only the Focus tab opens.
             ACTION_FOCUS -> if (LaunchMark.isOurs(this, intent)) Starter.fromPrefs(this)
-            ACTION_QUIT -> Nav.tab.value = 2
+            ACTION_QUIT -> Nav.openFresh(2)
             ACTION_OPEN -> Nav.tab.value = Tab.Home.ordinal
             ACTION_STATS -> { Nav.tab.value = 1; Nav.garden.value = 1 }
             ACTION_AWARDS -> { Nav.tab.value = 1; Nav.garden.value = 2 }
-            ACTION_MEDS -> Nav.tab.value = 3
-            ACTION_BREATHE -> { Nav.tab.value = Tab.Quit.ordinal; Nav.breathe.value = true }
+            // The list of doses, even if another page of the Meds tab was left open.
+            ACTION_MEDS -> Nav.openFresh(3)
+            ACTION_BREATHE -> { Nav.openFresh(Tab.Quit.ordinal); Nav.breathe.value = true }
             ACTION_SETTINGS -> { Nav.settingsPage.value = null; Nav.tab.value = Tab.Settings.ordinal }
             ACTION_OPEN_FOCUS -> Nav.tab.value = Tab.Focus.ordinal
             ACTION_FMGE -> {
@@ -159,6 +160,14 @@ object Starter {
 /** Which tab is showing. Widgets and notifications switch tabs through this. */
 object Nav {
     val tab = MutableStateFlow(6) // Home
+    /** How often each tab was sent back to its first page; its saved place (open page, filters, scroll) goes with it. */
+    val resets = MutableStateFlow<Map<Int, Int>>(emptyMap())
+
+    /** Shows a tab's first page, scrolled to the top: tapping the tab you're on, or arriving from a notification. */
+    fun openFresh(t: Int) {
+        resets.value = resets.value + (t to (resets.value[t] ?: 0) + 1)
+        tab.value = t
+    }
     /** The Meds tab's number ([Tab.Meds]). */
     const val MEDS = 3
     /** Inside the Garden tab: 0 = garden, 1 = stats. */
@@ -217,7 +226,11 @@ private fun AppRoot() {
     // While a plant grows, the Focus tab shows only the session. Back still leads to Home and the other tabs.
     val session by FocusEngine.state.collectAsState()
     val quiet = tab == Tab.Focus.ordinal && session is FocusEngine.State.Running
+    val resets by Nav.resets.collectAsState()
+    // Each tab keeps its place (open page, filters, scroll) while you visit another.
+    val places = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Scaffold(
+        snackbarHost = { com.malluwayne.batbloom.ui.NoticeHost() },
         bottomBar = {
             // A plain bar a shade off the background; only the chosen tab is in colour.
             if (!quiet) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
@@ -225,7 +238,7 @@ private fun AppRoot() {
                     val i = t.ordinal
                     NavigationBarItem(
                         selected = tab == i || (t == Tab.Home && (tab == Tab.Settings.ordinal || tab == Tab.Garden.ordinal)),
-                        onClick = { Nav.tab.value = i },
+                        onClick = { if (tab == i) Nav.openFresh(i) else Nav.tab.value = i },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                             selectedIconColor = com.malluwayne.batbloom.ui.Accent, selectedTextColor = com.malluwayne.batbloom.ui.Accent,
                             indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -246,7 +259,7 @@ private fun AppRoot() {
         val m = Modifier.padding(pad).consumeWindowInsets(pad).imePadding()
         androidx.compose.animation.Crossfade(tab.coerceIn(0, Tab.entries.size - 1), animationSpec = androidx.compose.animation.core.tween(260), label = "tab") { t ->
             val shown = Tab.entries[t]
-            when (shown) {
+            places.SaveableStateProvider("$t-${resets[t] ?: 0}") { when (shown) {
                 Tab.Focus -> FocusScreen(m)
                 Tab.Garden -> GardenTab(m)
                 Tab.Quit -> QuitScreen(m)
@@ -254,7 +267,7 @@ private fun AppRoot() {
                 Tab.Settings -> SettingsScreen(m)
                 Tab.Exam -> com.malluwayne.batbloom.ui.ExamScreen(m)
                 Tab.Home -> com.malluwayne.batbloom.ui.HomeScreen(m)
-            }
+            } }
         }
     }
 }

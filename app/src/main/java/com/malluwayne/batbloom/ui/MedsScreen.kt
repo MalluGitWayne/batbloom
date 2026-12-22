@@ -2,7 +2,6 @@
 
 package com.malluwayne.batbloom.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,26 +61,35 @@ fun MedsScreen(modifier: Modifier) {
     val schedule by app.prefs.schedule.collectAsState()
     val courseLogs by app.repo.doses.collectAsState(emptyList())
 
-    var editing by remember { mutableStateOf<MedEntity?>(null) }
-    var detailId by remember { mutableStateOf<Long?>(null) }
-    var courseDetail by remember { mutableStateOf(false) }
-    var history by remember { mutableStateOf(false) }
-    var reminders by remember { mutableStateOf(false) }
+    val listScroll = androidx.compose.foundation.rememberScrollState()
+    var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var courseDetail by rememberSaveable { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
+    var reminders by rememberSaveable { mutableStateOf(false) }
 
+    // The medication form. What's typed is kept on disk ([MedDraft]) until it's saved or discarded, so the form opens
+    // again as it was after another tab, or after Android closed the app.
+    var editorOpen by rememberSaveable { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<MedEntity?>(null) }
     var editingStep by remember { mutableIntStateOf(0) }
+    var fromDraft by remember { mutableStateOf(false) }
     val draftCtx = LocalContext.current
-    // A medication left half-way through (Android closed the app, or the screen was recreated) opens again where it
-    // was. One being edited whose medication has since been deleted is dropped.
-    LaunchedEffect(Unit) {
-        if (editing != null) return@LaunchedEffect
-        val (m, step) = MedDraft.load(draftCtx) ?: return@LaunchedEffect
-        val exists = m.id == 0L || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dao.get(m.id) } != null
-        if (exists) { editingStep = step; editing = m } else MedDraft.clear(draftCtx)
+    fun openEditor(m: MedEntity) {
+        Notice.current.value = null // it would cover the form's button
+        val draft = MedDraft.load(draftCtx)?.takeIf { it.first.id == m.id }
+        editing = draft?.first ?: m; editingStep = draft?.second ?: 0; fromDraft = draft != null
+        editorOpen = true
     }
-    editing?.let { m ->
-        val close = { MedDraft.clear(draftCtx); editing = null; editingStep = 0 }
-        BackHandler { close() }
-        MedEditor(m, modifier, editingStep, onClose = close)
+    val closeEditor = { MedDraft.clear(draftCtx); editing = null; editorOpen = false }
+    LaunchedEffect(Unit) {
+        if (!editorOpen || editing != null) return@LaunchedEffect
+        val draft = MedDraft.load(draftCtx)?.first
+        // Nothing was typed yet, or the medication being edited has since been deleted.
+        val exists = draft != null && (draft.id == 0L || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dao.get(draft.id) } != null)
+        if (exists) openEditor(draft) else closeEditor()
+    }
+    if (editorOpen) {
+        editing?.let { MedEditor(it, modifier, editingStep, fromDraft, onClose = closeEditor) }
         return
     }
     if (history) {
@@ -98,7 +107,7 @@ fun MedsScreen(modifier: Modifier) {
     detailId?.let { id ->
         val m = meds.firstOrNull { it.id == id }
         if (m != null) {
-            MedDetail(m, modifier, onBack = { detailId = null }, onEdit = { editing = m })
+            MedDetail(m, modifier, onBack = { detailId = null }, onEdit = { openEditor(m) })
             return
         }
     }
@@ -107,6 +116,12 @@ fun MedsScreen(modifier: Modifier) {
     val ctx = LocalContext.current
     var askLog by remember { mutableStateOf<MedEntity?>(null) }
     var sheet by remember { mutableStateOf<List<String>?>(null) }
+
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun take(doses: List<DoseItem>) {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        logDoses(ctx, doses.map { it to DoseStatus.TAKEN }, System.currentTimeMillis())
+    }
 
     val medLogs = remember(logs) { com.malluwayne.batbloom.meds.DoseLogs(logs) }
     val courseByKey = courseLogs.associateBy { it.key }
@@ -126,9 +141,11 @@ fun MedsScreen(modifier: Modifier) {
     val archived = meds.filter { it.archived }
     val courseOn = schedule.on && schedule.dayNumber(today) in 1..schedule.courseDays
 
-    Page(modifier, gap = Space.m) {
+    // Read again whenever the form closes.
+    val unfinished = remember(editorOpen, meds) { MedDraft.load(ctx)?.first?.takeIf { d -> d.id == 0L || meds.any { it.id == d.id } } }
+    Page(modifier, gap = Space.m, scroll = listScroll) {
         ScreenHeader("Medications", dayFmt.format(today)) {
-            androidx.compose.material3.IconButton({ editing = newMed(today) }) {
+            androidx.compose.material3.IconButton({ openEditor(newMed(today)) }) {
                 androidx.compose.material3.Icon(Lucide.Plus, "Add a medication")
             }
             Box {
@@ -145,6 +162,10 @@ fun MedsScreen(modifier: Modifier) {
                     })
                 }
             }
+        }
+
+        unfinished?.let { d ->
+            Group { NavRow((if (d.id == 0L) "Continue adding " else "Continue editing ") + d.name.ifBlank { "a medication" }, "Not saved yet", subtitleColor = Late) { openEditor(d) } }
         }
 
         // Today's progress and the week, like the Health app's summary
@@ -183,19 +204,19 @@ fun MedsScreen(modifier: Modifier) {
                         "Add the medicines, vitamins and supplements you take. Batbloom reminds you on time and keeps a log.",
                         color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
                     )
-                    PrimaryButton("Add a medication", Modifier.padding(top = Space.m)) { editing = newMed(today) }
+                    PrimaryButton("Add a medication", Modifier.padding(top = Space.m)) { openEditor(newMed(today)) }
                 }
             }
         }
 
         if (yesterdayOpen.isNotEmpty()) {
             SectionTitle("Yesterday, not logged", Late)
-            yesterdayOpen.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), true) { sheet = group.map { it.key } } }
+            yesterdayOpen.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), true, ::take) { sheet = group.map { it.key } } }
         }
 
         if (items.isNotEmpty()) {
             SectionTitle("Today")
-            items.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), false) { sheet = group.map { it.key } } }
+            items.groupBy { it.at }.forEach { (at, group) -> TimeGroup(at, group, now.toLocalDateTime(), false, ::take) { sheet = group.map { it.key } } }
         }
 
         // As needed: log whenever you take one
@@ -248,7 +269,7 @@ fun MedsScreen(modifier: Modifier) {
                     onClick = { detailId = m.id },
                 )
             }
-            if (active.isEmpty() && !schedule.on) CardLink({ editing = newMed(today) }) { Text("Add a medication") }
+            if (active.isEmpty() && !schedule.on) CardLink({ openEditor(newMed(today)) }) { Text("Add a medication") }
         }
         if (archived.isNotEmpty()) SectionCard("Archived") {
             archived.forEach { m -> MedListRow({ PillArt(m, 40.dp) }, m.name, "Archived", onClick = { detailId = m.id }) }
@@ -265,7 +286,14 @@ fun MedsScreen(modifier: Modifier) {
         // writing state while drawing.
         if (group.isEmpty()) LaunchedEffect(keys) { sheet = null } else LogSheet(group, now) { sheet = null }
     }
-    askLog?.let { m -> LogAsNeededDialog(m, onDismiss = { askLog = null }) { qty -> BatbloomApp.instance.appScope.launch { Meds.logAsNeeded(ctx, m, qty) }; askLog = null } }
+    askLog?.let { m ->
+        LogAsNeededSheet(m, onClose = { askLog = null }) { qty ->
+            app.appScope.launch {
+                val id = Meds.logAsNeeded(ctx, m, qty)
+                Notice.show("${m.name} logged, ${MedSchedule.qtyLabel(m, qty)}") { app.appScope.launch { Meds.undo(ctx, id) } }
+            }
+        }
+    }
 }
 
 /** "3h 10m ago", "25m ago". */

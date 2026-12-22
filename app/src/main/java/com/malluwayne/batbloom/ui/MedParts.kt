@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,21 +100,16 @@ internal fun MedListRow(art: @Composable () -> Unit, title: String, subtitle: St
     }
 }
 
+/** An as-needed dose taken now: just the amount, starting from the usual one. */
 @Composable
-internal fun LogAsNeededDialog(m: MedEntity, onDismiss: () -> Unit, onLog: (Double) -> Unit) {
+internal fun LogAsNeededSheet(m: MedEntity, onClose: () -> Unit, onLog: (Double) -> Unit) {
     var qty by remember { mutableDoubleStateOf(MedSchedule.parseTimes(m.times).firstOrNull()?.qty ?: 1.0) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Log ${m.name}") },
-        text = {
-            Column {
-                Text("Taken now", color = Muted)
-                QtyStepper(qty, { qty = it }) { MedSchedule.qtyLabel(m, it) }
-            }
-        },
-        confirmButton = { TextButton({ onLog(qty) }) { Text("Log") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+    Sheet(m.name, onClose, "Log", onDone = { onLog(qty); true }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Taken now", Modifier.weight(1f))
+            QtyStepper(qty, { qty = it }) { MedSchedule.qtyLabel(m, it) }
+        }
+    }
 }
 
 @Composable

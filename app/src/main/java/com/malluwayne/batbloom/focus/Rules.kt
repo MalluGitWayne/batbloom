@@ -10,6 +10,10 @@ object Rules {
 
     fun clampMinutes(minutes: Int): Int = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
 
+    /** How long a session can be cancelled without a wilted plant (only a first round: later ones follow a bloom). */
+    const val CANCEL_MS = 15_000L
+    fun canCancel(elapsedMs: Long, round: Int?): Boolean = elapsedMs < CANCEL_MS && (round == null || round == 1)
+
     /** Fraction of the session done, 0..1. */
     fun progress(startAt: Long, endAt: Long, now: Long): Float {
         if (endAt <= startAt) return 1f

@@ -177,7 +177,11 @@ private fun FocusPage(modifier: Modifier, onBack: () -> Unit) {
                     if (i > 0) RowLine()
                     Row(Modifier.fillMaxWidth().padding(start = Space.m, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                         Text(t, Modifier.weight(1f))
-                        IconButton({ prefs.removeTag(t) }) { Icon(Lucide.Close, "Remove $t", tint = Muted) }
+                        IconButton({
+                            val was = prefs.tag.value
+                            prefs.removeTag(t)
+                            Notice.show("$t removed") { prefs.addTag(t); prefs.setTag(was) }
+                        }) { Icon(Lucide.Close, "Remove $t", tint = Muted) }
                     }
                 }
             }

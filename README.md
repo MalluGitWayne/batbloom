@@ -23,26 +23,55 @@ A night-garden focus timer for Android. Start a session and a plant grows under 
 - **Weekly summary** on Sunday evening: your focus, doses and cravings against last week. **Do Not Disturb** can come on during sessions.
 - **Themes:** Dark, OLED black, Light, or follow the system. No ads, no accounts. Everything is stored on the phone with Room. The internet is used only to check GitHub for updates.
 
-## Updates
+## Using it
 
-Settings › Updates checks this repo's latest GitHub release, downloads its APK, checks that it's signed with Batbloom's key and installs it.
+- **Start focus** on Home starts at once with what's written under the button; tap that line to change it. Within the first 15 seconds **Cancel** stops the session without a wilted plant.
+- Around a dose's time, **Take** logs it in one tap. Earlier or later, **Log** lets you set the time.
+- Most things you log or change can be taken back with **Undo** at the bottom of the screen.
 
-To publish a new version, bump `versionCode` and `versionName` in `app/build.gradle.kts`, then run:
+## Backup and restore
+
+Everything is stored only on the phone. Uninstalling the app or losing the phone loses it, unless you have a backup.
+
+- **Automatic:** Settings › Backup › Weekly backup, then pick a folder. The last 4 copies are kept. The folder is on the phone, so also share a copy to Google Drive now and then.
+- **By hand:** Settings › Backup › Save to a file, or Share and pick Drive.
+- **Restore:** Settings › Backup › Restore from a file, pick the `batbloom-….json` file, then Replace and restart. This replaces everything in the app.
+- **Restored the wrong one?** Settings › Backup › Undo the last restore.
+
+The backup file isn't encrypted and includes your medications: keep it somewhere private.
+
+## Run it
+
+You need the Android SDK and Java 21 (Android Studio has both).
 
 ```
-./release.sh "What changed"
+gradlew installDebug              # builds it and installs it on a connected phone or emulator
+gradlew assembleDebug             # only builds: app/build/outputs/apk/debug/app-debug.apk
+gradlew testDebugUnitTest         # rule and stats tests
+gradlew lintDebug                 # Android lint
+gradlew connectedDebugAndroidTest # screen and data tests, on an emulator only: they wipe the app's data
 ```
 
-This builds the signed release (tests run first) and creates the GitHub release with the APK.
+Don't put a debug build on the phone you use every day: it's signed differently, so Android asks you to uninstall the real app first, which deletes its data.
 
-The signing key lives outside the repo in `~/.batbloom/` and `~/.gradle/gradle.properties`. Keep a backup: without it, updates can't be installed over the existing app.
+Kotlin and Jetpack Compose, minSdk 26, AGP 9.2, Room through KSP. GitHub runs the same checks on every push.
 
-## Build
+## Publish a new version
 
-```
-gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-gradlew testDebugUnitTest    # rule and stats tests
-gradlew lintDebug            # Android lint
-```
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Run `./release.sh "What changed"` in Git Bash.
 
-Kotlin and Jetpack Compose, minSdk 26, AGP 9.2, Room through KSP.
+This runs the tests, builds the signed app and creates the GitHub release. On the phone, Settings › Updates then offers it: it downloads the APK, checks that it's signed with Batbloom's key and installs it.
+
+The signing key lives outside the repo in `~/.batbloom/` and `~/.gradle/gradle.properties`. Keep a copy of both somewhere safe: without them, updates can't be installed over the existing app.
+
+## Common problems
+
+| Problem | What to do |
+| --- | --- |
+| Reminders come late or not at all | Settings › Permissions: allow notifications and running in the background. Some phones need one more step, which is shown there. |
+| Plants don't wilt when you leave | Turn on leave detection (Settings › Permissions › Usage access). |
+| The weekly backup failed | Settings › Backup › Folder: choose the folder again. |
+| "This backup file is damaged" | Nothing was changed. Restore an older copy. |
+| "App not installed" | The APK is signed with another key, such as a debug build. Make a backup before you uninstall anything. |
+| `SDK location not found` when building | Set `ANDROID_HOME` to the SDK folder, or open the project once in Android Studio. |

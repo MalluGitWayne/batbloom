@@ -106,8 +106,33 @@ class DataSafetyTest {
             assertEquals(from.backup().medLogs(), to.backup().medLogs())
             assertEquals(from.backup().doses(), to.backup().doses())
             assertEquals(mapOf("minutes" to 45), c.getSharedPreferences(Backup.PREFS_FILE, 0).all)
+            // And back again: the phone's own data was kept.
+            Backup.restore(c, to, Backup.fromJson(Backup.undoFile(c).readText()))
+            assertEquals("Old", to.backup().meds().single().name)
+            assertEquals(mapOf("minutes" to 10, "old" to "x"), c.getSharedPreferences(Backup.PREFS_FILE, 0).all)
         } finally {
             from.close(); to.close()
+        }
+    }
+
+    /** Settings the app can't read would stop it from opening: refused before anything is replaced. */
+    @Test fun damagedBackupsAreRefusedAndChangeNothing() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val db = memoryDb()
+        try {
+            fill(db)
+            c.getSharedPreferences(Backup.PREFS_FILE, 0).edit().clear().putInt("minutes", 10).commit()
+            val good = Backup.collect(c, db)
+            val bad = good.copy(sessions = emptyList(), prefs = mapOf("minutes" to "ten"))
+            assertTrue(runCatching { Backup.restore(c, db, bad) }.exceptionOrNull() is Backup.BadBackup)
+            assertEquals(1, db.backup().sessions().size)
+            assertEquals(mapOf("minutes" to 10), c.getSharedPreferences(Backup.PREFS_FILE, 0).all)
+            val text = Backup.toJson(good)
+            listOf("", "hello", "{}", text.dropLast(40), text.replace("\"startDate\": \"2026-01-01\"", "\"startDate\": \"soon\""), text.replace("\"startedAt\"", "\"x\"")).forEach {
+                assertTrue(it.take(40), runCatching { Backup.fromJson(it) }.exceptionOrNull() is Backup.BadBackup)
+            }
+        } finally {
+            db.close()
         }
     }
 

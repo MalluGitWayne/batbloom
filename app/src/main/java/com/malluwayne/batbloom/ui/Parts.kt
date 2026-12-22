@@ -37,6 +37,8 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,15 +56,16 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 // The building blocks every screen shares.
 
 /** A scrolling page: side margins, and no wider than [ContentWidth] on tablets. */
 @Composable
-fun Page(modifier: Modifier = Modifier, centred: Boolean = false, gap: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
+fun Page(modifier: Modifier = Modifier, centred: Boolean = false, gap: Dp = 0.dp, scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     Box(modifier.fillMaxSize(), contentAlignment = if (centred) Alignment.Center else Alignment.TopCenter) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.m, vertical = Space.m),
+            Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = Space.m, vertical = Space.m),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -270,9 +273,48 @@ fun StepLine(label: String, value: String, canLess: Boolean = true, canMore: Boo
     }
 }
 
+/** A page with nothing on it yet: why, and the button that changes that. */
+@Composable
+fun Empty(text: String, action: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.l), Arrangement.spacedBy(Space.m), Alignment.CenterHorizontally) {
+        Text(text, color = Muted, textAlign = TextAlign.Center)
+        PrimaryButton(action, onClick = onClick)
+    }
+}
+
 /** A quiet explanation under a [Group] or a heading. */
 @Composable
 fun Note(text: String, color: Color = Muted) = Text(text, Modifier.fillMaxWidth(), color = color, style = MaterialTheme.typography.bodySmall)
+
+/**
+ * A short task or choice, from the bottom of the screen where the thumb is: its name, its content, and one button.
+ * [onDone] says whether the sheet may close (false: something still has to be put right). [content] gets a way to close
+ * it, for choices that need no button ([done] = null). [leave] is the way out at the top; null when everything is saved
+ * as it's changed.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(title: String, onClose: () -> Unit, done: String? = "Done", leave: String? = "Cancel", onDone: () -> Boolean = { true }, content: @Composable ColumnScope.(() -> Unit) -> Unit) {
+    // Opens fully: no half-open step.
+    val state = androidx.compose.material3.rememberBottomSheetState(
+        androidx.compose.material3.SheetValue.Hidden, setOf(androidx.compose.material3.SheetValue.Hidden, androidx.compose.material3.SheetValue.Expanded),
+    )
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var closing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val close: () -> Unit = { if (!closing) { closing = true; scope.launch { state.hide() }.invokeOnCompletion { onClose() } } }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = state) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.m).padding(bottom = Space.m), Arrangement.spacedBy(Space.m)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                if (leave != null) TextButton(close) { Text(leave) }
+            }
+            // Scrolls when it's long; the button stays in reach.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { content(close) }
+            // Once, however fast it's tapped.
+            if (done != null) PrimaryButton(done) { if (!closing && onDone()) close() }
+        }
+    }
+}
 
 /** Asks for a time of day. */
 @OptIn(ExperimentalMaterial3Api::class)

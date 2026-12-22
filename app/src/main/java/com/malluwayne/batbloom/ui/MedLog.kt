@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,7 +23,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,12 +61,16 @@ internal sealed class DoseItem(val at: LocalDateTime) {
     val key: String get() = when (this) { is Med -> "m${dose.med.id}-${dose.slot}"; is Course -> "c${slot.key}" }
 }
 
-/** A scheduled time with its doses; "Log" (or tapping a dose) opens the confirmation sheet. */
+/**
+ * A scheduled time with its doses. Around its time "Take" logs them in one tap; earlier or later "Log" opens the sheet,
+ * where the time can be set. Tapping a dose always opens the sheet.
+ */
 @Composable
-internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateTime, past: Boolean, onLog: () -> Unit) {
+internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateTime, past: Boolean, onTake: (List<DoseItem>) -> Unit, onLog: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val open = group.any { it.open }
     val late = open && now.isAfter(at.plusMinutes(60))
+    val onTime = !now.isBefore(at.minusMinutes(60)) && !now.isAfter(at.plusMinutes(60))
     val allTaken = group.all { it.status == DoseStatus.TAKEN }
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,7 +79,8 @@ internal fun TimeGroup(at: LocalDateTime, group: List<DoseItem>, now: LocalDateT
                 "  " + partOfDay(at.toLocalTime()), color = Muted, fontSize = Type.small, modifier = Modifier.weight(1f),
             )
             when {
-                open -> TextButton(onLog) { Text(if (group.size > 1) "Log all" else "Log") }
+                open && onTime -> androidx.compose.material3.FilledTonalButton({ onTake(group.filter { it.open }) }) { Text(if (group.count { it.open } > 1) "Take all" else "Take") }
+                open -> TextButton(onLog) { Text(if (group.count { it.open } > 1) "Log all" else "Log") }
                 else -> TextButton(onLog) { Text(if (allTaken) "All taken" else "Edit", color = Muted, fontWeight = FontWeight.Normal) }
             }
         }
@@ -152,7 +154,6 @@ internal fun describe(i: DoseItem): Triple<@Composable () -> Unit, String, Strin
 @Composable
 internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val zone = ZoneId.systemDefault()
     val scheduled = group.first().at.atZone(zone)
     val closeHours by BatbloomApp.instance.prefs.closeHours.collectAsState()
@@ -172,66 +173,45 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
     var whenMode by remember { mutableStateOf(if (sameDay) "now" else "scheduled") }
     var custom by remember { mutableStateOf<ZonedDateTime?>(null) }
     var pickTime by remember { mutableStateOf(false) }
-    // Opens fully (no half-open step), like the old skipPartiallyExpanded = true. The set lists the positions the
-    // sheet may take: hidden and fully open only.
-    val sheetState = androidx.compose.material3.rememberBottomSheetState(
-        androidx.compose.material3.SheetValue.Hidden,
-        setOf(androidx.compose.material3.SheetValue.Hidden, androidx.compose.material3.SheetValue.Expanded),
-    )
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun at() = when (whenMode) { "scheduled" -> scheduled; "custom" -> custom ?: now; else -> now }.toInstant().toEpochMilli()
+    // Already logged and unchanged: keeps its time unless a time was picked on purpose.
+    val changes = group.filter { i ->
+        val c = choice[i.key]
+        c != i.status || (c == DoseStatus.TAKEN && whenMode != "now" && i.takenAt != at())
+    }
 
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                (if (sameDay) "" else "Yesterday, ") + timeFmt.format(scheduled),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-            )
-            // Missed course dose: the user's own rule about doubling up
-            if (skipCourse.isNotEmpty()) Text(
-                "Varenicline: the next dose is close, so skip this one. Never take two at once.", color = Late, fontSize = Type.small,
-            )
-            group.forEach { i ->
-                val (art, title, sub) = describe(i)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    art()
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(title, fontWeight = FontWeight.SemiBold)
-                        if (sub.isNotBlank()) Text(sub, color = Muted, fontSize = Type.caption)
-                    }
-                    Segmented(choice[i.key]) { choice[i.key] = it }
+    Sheet((if (sameDay) "" else "Yesterday, ") + timeFmt.format(scheduled), onClose, if (changes.isEmpty()) "Done" else "Log", onDone = {
+        if (changes.isNotEmpty()) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+            logDoses(ctx, changes.map { it to choice[it.key] }, at())
+        }
+        true
+    }) {
+        // Missed course dose: the user's own rule about doubling up
+        if (skipCourse.isNotEmpty()) Text(
+            "Varenicline: the next dose is close, so skip this one. Never take two at once.", color = Late, fontSize = Type.small,
+        )
+        group.forEach { i ->
+            val (art, title, sub) = describe(i)
+            // With large text the buttons go under the name, so it isn't squeezed into a few letters a line.
+            val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                art()
+                Column(Modifier.weight(1f).padding(start = 12.dp, end = Space.s)) {
+                    Text(title, fontWeight = FontWeight.SemiBold)
+                    if (sub.isNotBlank()) Text(sub, color = Muted, fontSize = Type.caption)
+                    if (large) Segmented(choice[i.key]) { choice[i.key] = it }
                 }
+                if (!large) Segmented(choice[i.key]) { choice[i.key] = it }
             }
-            Text("Taken at", color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip("Now", whenMode == "now") { whenMode = "now" }
-                ChoiceChip(timeFmt.format(scheduled), whenMode == "scheduled") { whenMode = "scheduled" }
-                ChoiceChip(if (whenMode == "custom" && custom != null) timeFmt.format(custom!!) else "Other…", whenMode == "custom") { pickTime = true }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton({ group.forEach { choice[it.key] = DoseStatus.SKIPPED } }) { Text("Skip all") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClose) { Text("Cancel") }
-                val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                Button({
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                    val at = when (whenMode) {
-                        "scheduled" -> scheduled
-                        "custom" -> custom ?: now
-                        else -> now
-                    }.toInstant().toEpochMilli()
-                    BatbloomApp.instance.appScope.launch {
-                        group.forEach { i ->
-                            val c = choice[i.key]
-                            if (c == i.status) {
-                                // Already logged and unchanged: keep its time unless a time was picked on purpose.
-                                if (c == DoseStatus.TAKEN && whenMode != "now" && i.takenAt != at) save(ctx, i, c, at)
-                                return@forEach
-                            }
-                            save(ctx, i, c, at)
-                        }
-                    }
-                    onClose()
-                }) { Text("Log") }
-            }
+        }
+        if (group.any { it.open }) TextButton({ group.forEach { choice[it.key] = DoseStatus.SKIPPED } }) { Text("Skip all") }
+        Text("Taken at", color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip("Now", whenMode == "now") { whenMode = "now" }
+            ChoiceChip(timeFmt.format(scheduled), whenMode == "scheduled") { whenMode = "scheduled" }
+            ChoiceChip(if (whenMode == "custom" && custom != null) timeFmt.format(custom!!) else "Other…", whenMode == "custom") { pickTime = true }
         }
     }
     if (pickTime) TimeDialog((custom ?: now).toLocalTime(), { pickTime = false }) {
@@ -240,10 +220,36 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
     }
 }
 
-private suspend fun save(ctx: android.content.Context, i: DoseItem, status: String?, at: Long) {
-    when (i) {
-        is DoseItem.Med -> if (status == null) i.log?.let { Meds.undo(ctx, it.id) } else Meds.mark(ctx, i.dose, status, at)
-        is DoseItem.Course -> DoseAlarms.mark(ctx, i.slot, status, at)
+/** Logs doses due at one time as [at], says so, and offers to put them back as they were. */
+internal fun logDoses(ctx: android.content.Context, changes: List<Pair<DoseItem, String?>>, at: Long) {
+    val app = BatbloomApp.instance
+    app.appScope.launch {
+        val new = mutableListOf<Long>() // log entries that didn't exist before
+        changes.forEach { (i, status) ->
+            when (i) {
+                is DoseItem.Med -> if (status == null) i.log?.let { Meds.undo(ctx, it.id) } else Meds.mark(ctx, i.dose, status, at).let { if (i.log == null) new += it }
+                is DoseItem.Course -> DoseAlarms.mark(ctx, i.slot, status, at)
+            }
+        }
+        fun word(s: String?) = when (s) { DoseStatus.TAKEN -> "taken"; DoseStatus.SKIPPED -> "skipped"; else -> "not logged" }
+        val counts = changes.groupBy { word(it.second) }.mapValues { it.value.size }
+        val said = when {
+            changes.size == 1 -> "${describe(changes[0].first).second} ${word(changes[0].second)}"
+            counts.size == 1 -> "${changes.size} doses ${counts.keys.first()}"
+            else -> counts.entries.joinToString(", ") { (w, n) -> "$n $w" } // "2 taken, 1 skipped"
+        }
+        Notice.show(said) {
+            app.appScope.launch {
+                // Also brings the reminder back if the dose is still worth taking.
+                if (new.isNotEmpty()) com.malluwayne.batbloom.meds.MedAlarms.undoAll(ctx, changes[0].first.at, new.toLongArray(), at)
+                changes.forEach { (i, _) ->
+                    when (i) {
+                        is DoseItem.Med -> i.log?.let { Meds.mark(ctx, i.dose, it.status, it.actedAt) }
+                        is DoseItem.Course -> if (i.log == null) DoseAlarms.undoMark(ctx, i.slot, at) else DoseAlarms.mark(ctx, i.slot, i.log.status, i.log.actedAt)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -15,9 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,7 +72,7 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
     var removeOne by remember { mutableStateOf<Long?>(null) }
     var mistake by remember { mutableStateOf<com.malluwayne.batbloom.data.SessionEntity?>(null) }
     var addPast by remember { mutableStateOf(false) }
-    if (addPast) AddPastSessionDialog { addPast = false }
+    if (addPast) AddPastSessionSheet { addPast = false }
     val scope = rememberCoroutineScope()
     val repo = BatbloomApp.instance.repo
     confirmClear?.let { n ->
@@ -157,10 +155,10 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
                 }
             }
             if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
+                Empty(
                     when (filter) { 1 -> "No plants today."; 2 -> "No plants this week."; else -> "No plants yet. Finish a focus session to grow your first." },
-                    color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(Space.xl),
-                )
+                    "Grow a plant",
+                ) { Nav.tab.value = TabIds.FOCUS }
             }
             items(shown, key = { it.id }) { s ->
                 val ok = s.status == Status.DONE
@@ -208,7 +206,7 @@ fun GardenTab(modifier: Modifier) {
  * saved as a normal bloom, so it counts in your stats, streak and garden.
  */
 @Composable
-fun AddPastSessionDialog(onClose: () -> Unit) {
+fun AddPastSessionSheet(onClose: () -> Unit) {
     val app = BatbloomApp.instance
     val prefs = app.prefs
     val zone = ZoneId.systemDefault()
@@ -225,38 +223,32 @@ fun AddPastSessionDialog(onClose: () -> Unit) {
     val end = LocalDate.now(zone).minusDays(if (yesterday) 1 else 0).atTime(time).atZone(zone).toInstant().toEpochMilli()
     val future = end > System.currentTimeMillis()
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Add a session") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                Note("For focus time you did without starting the timer.")
-                StepRow("Minutes", minutes, Rules.MIN_MINUTES, Rules.STOPWATCH_MAX_MINUTES, 5) { minutes = it }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Focus on", Modifier.weight(1f))
-                    TextButton({ pickWhat = true }) { Text(what) }
-                }
-                Segments(listOf("Today", "Yesterday"), if (yesterday) 1 else 0) { yesterday = it == 1 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ended at", Modifier.weight(1f))
-                    TextButton({ pickTime = true }) { Text(tf.format(time)) }
-                }
-                if (future) Text("That time hasn't come yet today.", color = MaterialTheme.colorScheme.error, fontSize = Type.small)
+    Sheet("Add a session", onClose, "Add $minutes min", onDone = {
+        // Checked again now: the time may have been fine when it was picked.
+        if (!future) {
+            val m = minutes; val t = tag; val sub = subject.takeIf { tag == com.malluwayne.batbloom.data.Tags.FMGE }; val p = plant
+            app.appScope.launch {
+                app.repo.addPastSession(end, m, t, sub, p)
+                Notice.show("$m min added to your garden")
+                com.malluwayne.batbloom.widget.BloomWidget.refresh(app)
+                com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(app)
             }
-        },
-        confirmButton = {
-            TextButton({
-                val m = minutes; val t = tag; val sub = subject.takeIf { tag == com.malluwayne.batbloom.data.Tags.FMGE }; val p = plant
-                onClose()
-                app.appScope.launch {
-                    app.repo.addPastSession(end, m, t, sub, p)
-                    com.malluwayne.batbloom.widget.BloomWidget.refresh(app)
-                    com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(app)
-                }
-            }, enabled = !future) { Text("Add $minutes min") }
-        },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
-    )
-    if (pickWhat) FocusOnDialog { pickWhat = false }
+        }
+        !future
+    }) {
+        Note("For focus time you did without starting the timer.")
+        StepRow("Minutes", minutes, Rules.MIN_MINUTES, Rules.STOPWATCH_MAX_MINUTES, 5) { minutes = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Focus on", Modifier.weight(1f))
+            TextButton({ pickWhat = true }) { Text(what) }
+        }
+        Segments(listOf("Today", "Yesterday"), if (yesterday) 1 else 0) { yesterday = it == 1 }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ended at", Modifier.weight(1f))
+            TextButton({ pickTime = true }) { Text(tf.format(time)) }
+        }
+        if (future) Text("That time hasn't come yet today.", color = MaterialTheme.colorScheme.error, fontSize = Type.small)
+    }
+    if (pickWhat) FocusOnSheet { pickWhat = false }
     if (pickTime) TimeDialog(time, { pickTime = false }) { time = it }
 }

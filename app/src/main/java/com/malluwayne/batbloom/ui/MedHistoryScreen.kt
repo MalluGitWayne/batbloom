@@ -65,7 +65,7 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
     val all = remember(meds, logs, course, schedule, since) {
         MedHistory.entries(meds, logs, course.filter { it.actedAt >= since }, schedule, zone)
     }
-    var filter by remember { mutableStateOf<String?>(null) } // a medication's name, or null for all
+    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) } // a medication's name, or null for all
     val names = remember(all) { all.map { it.name }.distinct() }
     val shown = if (filter == null) all else all.filter { it.name == filter }
     val byName = remember(meds) { meds.associateBy { it.name } }
@@ -92,7 +92,7 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
                 }
             }
             if (shown.isEmpty()) item {
-                Text("Nothing logged in the last $days days.", Modifier.padding(vertical = Space.l), color = Muted)
+                Empty(if (filter == null) "Nothing logged in the last $days days. Doses show here once you log them." else "No $filter in the last $days days.", if (filter == null) "Go to today's doses" else "Show all") { if (filter == null) onBack() else filter = null }
             }
             shown.groupBy { it.day }.forEach { (day, entries) ->
                 item(key = day.toString()) {

@@ -17,4 +17,6 @@ fun assumeEmulator() {
 class SeparatePrefs(base: Context) : ContextWrapper(base) {
     override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("test_$name", mode)
     override fun getApplicationContext(): Context = this
+    /** Files too: a test's restore must not touch the app's own "undo" copy. */
+    override fun getFilesDir() = java.io.File(super.getFilesDir(), "test").apply { mkdirs() }
 }

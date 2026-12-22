@@ -120,7 +120,8 @@ fun HomeScreen(modifier: Modifier) {
                             ).joinToString(" \u00B7 "),
                             color = Muted, fontSize = 13.sp,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                        // Wraps with large text, rather than squeezing the second button.
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                             val focus = TabAccent.Focus.color()
                             Button(
                                 { Nav.tab.value = TabIds.FOCUS },

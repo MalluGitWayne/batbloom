@@ -88,7 +88,9 @@ class MainActivity : ComponentActivity() {
         when (intent.action) { ACTION_FOCUS -> "focus"; ACTION_BREATHE -> "breathe"; ACTION_MEDS -> "dose"; else -> null }
             ?.let { androidx.core.content.pm.ShortcutManagerCompat.reportShortcutUsed(this, it) }
         when (intent.action) {
-            ACTION_FOCUS -> Starter.fromPrefs(this)
+            // Another app can send this too (launchers must be able to open the activity), so starting a session
+            // takes Batbloom's own mark; without it only the Focus tab opens.
+            ACTION_FOCUS -> if (LaunchMark.isOurs(this, intent)) Starter.fromPrefs(this)
             ACTION_QUIT -> Nav.tab.value = 2
             ACTION_OPEN -> Nav.tab.value = Tab.Home.ordinal
             ACTION_STATS -> { Nav.tab.value = 1; Nav.garden.value = 1 }
@@ -99,7 +101,7 @@ class MainActivity : ComponentActivity() {
             ACTION_FMGE -> {
                 val p = BatbloomApp.instance.prefs
                 p.setTag(Tags.FMGE)
-                intent.getStringExtra(EXTRA_SUBJECT)?.let { p.setSubject(it) }
+                intent.getStringExtra(EXTRA_SUBJECT)?.takeIf { it in Tags.fmgeSubjects }?.let { p.setSubject(it) }
                 Nav.tab.value = 0
             }
         }
@@ -120,6 +122,22 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SUBJECT = "subject"
         private const val HANDLED = "batbloom.handled"
     }
+}
+
+/**
+ * A random value, made once per install, that Batbloom's own shortcut, widget and tile carry when they ask to start a
+ * session. Kept out of the settings file, so it isn't in backups.
+ */
+object LaunchMark {
+    private const val EXTRA = "batbloom.mark"
+
+    @Synchronized private fun mark(c: Context): String {
+        val sp = c.getSharedPreferences("launch", Context.MODE_PRIVATE)
+        return sp.getString("mark", null) ?: java.util.UUID.randomUUID().toString().also { sp.edit(commit = true) { putString("mark", it) } }
+    }
+
+    fun add(c: Context, i: Intent): Intent = if (i.action == MainActivity.ACTION_FOCUS) i.putExtra(EXTRA, mark(c)) else i
+    fun isOurs(c: Context, i: Intent): Boolean = i.getStringExtra(EXTRA) == mark(c)
 }
 
 /** Starts sessions from the saved choices (Focus button, widget). */

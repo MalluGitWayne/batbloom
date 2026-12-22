@@ -76,7 +76,7 @@ class BloomWidget : AppWidgetProvider() {
 
         internal fun launch(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getActivity(
             context, code,
-            Intent(context, MainActivity::class.java).setAction(action)
+            com.malluwayne.batbloom.LaunchMark.add(context, Intent(context, MainActivity::class.java).setAction(action))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )

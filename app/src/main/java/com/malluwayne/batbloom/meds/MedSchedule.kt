@@ -265,8 +265,11 @@ object StockShort {
         sp(c).edit { if (short > 1e-9) putFloat(key, short.toFloat()) else remove(key) }
     }
 
-    /** Forgets every note: after a restore the log ids belong to the backup, not to these notes. */
-    fun clear(c: android.content.Context) = sp(c).edit { clear() }
+    /**
+     * Forgets every note: after a restore the log ids belong to the backup, not to these notes. On disk at once, as
+     * the app restarts right after it.
+     */
+    fun clear(c: android.content.Context) = sp(c).edit(commit = true) { clear() }
 
     fun take(c: android.content.Context, key: String): Double {
         val v = sp(c).getFloat(key, 0f).toDouble()

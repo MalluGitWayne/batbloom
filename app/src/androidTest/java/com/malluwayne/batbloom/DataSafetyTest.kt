@@ -115,6 +115,27 @@ class DataSafetyTest {
         }
     }
 
+    /** The app restarts right after a restore: what was only on its way to the disk would be lost. */
+    @Test fun aRestoreIsOnDiskBeforeTheAppRestarts() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val db = memoryDb()
+        fun onDisk(name: String) = java.io.File(ctx.dataDir, "shared_prefs/test_$name.xml").let { if (it.exists()) it.readText() else "" }
+        try {
+            fill(db)
+            com.malluwayne.batbloom.focus.Dnd.setEnabled(c, true)
+            val b = Backup.collect(c, db)
+            repeat(20) {
+                com.malluwayne.batbloom.focus.Dnd.setEnabled(c, false)
+                com.malluwayne.batbloom.meds.StockShort.put(c, "9", 1.5)
+                Backup.restore(c, db, b)
+                assertTrue("Do Not Disturb", "name=\"on\" value=\"true\"" in onDisk("dnd"))
+                assertTrue("stock notes", "name=\"9\"" !in onDisk("stock_short"))
+            }
+        } finally {
+            db.close(); listOf("dnd", "stock_short", Backup.PREFS_FILE).forEach { c.getSharedPreferences(it, 0).edit().clear().commit() }
+        }
+    }
+
     /** Settings the app can't read would stop it from opening: refused before anything is replaced. */
     @Test fun damagedBackupsAreRefusedAndChangeNothing() = runBlocking {
         val c = SeparatePrefs(ctx)

@@ -18,7 +18,8 @@ object Dnd {
     fun hasAccess(c: Context): Boolean = nm(c).isNotificationPolicyAccessGranted
 
     fun enabled(c: Context): Boolean = c.getSharedPreferences(SP, Context.MODE_PRIVATE).getBoolean("on", false)
-    fun setEnabled(c: Context, on: Boolean) = c.getSharedPreferences(SP, Context.MODE_PRIVATE).edit { putBoolean("on", on) }
+    /** Written to disk at once: a restore restarts the app right after it. */
+    fun setEnabled(c: Context, on: Boolean) = c.getSharedPreferences(SP, Context.MODE_PRIVATE).edit(commit = true) { putBoolean("on", on) }
 
     /** Whether Batbloom has Do Not Disturb on right now (for this session). */
     fun active(c: Context): Boolean = c.getSharedPreferences(SP, Context.MODE_PRIVATE).getBoolean("active", false)

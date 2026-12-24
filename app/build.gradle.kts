@@ -37,7 +37,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
+            // Without the key there's no signing at all: a release signed with the test key can't update the app on the phone.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -79,3 +80,16 @@ dependencies {
 
 // The logic tests run before every release build, so a broken one stops the release.
 tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn("testDebugUnitTest") }
+
+// A release can't be packaged without its key. (Shrinking and checking the release code, as GitHub does, needs no key.)
+val hasReleaseKey = android.signingConfigs.findByName("release") != null
+val checkReleaseKey = tasks.register("checkReleaseKey") {
+    val found = hasReleaseKey
+    doLast {
+        if (!found) throw GradleException(
+            "The Batbloom signing key was not found, so no release can be built. BATBLOOM_STORE_FILE in ~/.gradle/gradle.properties " +
+                "must point to the key file. Put the key back from your safe copy; don't make a new one: updates signed with another key can't be installed.",
+        )
+    }
+}
+tasks.matching { it.name == "packageRelease" || it.name == "bundleRelease" }.configureEach { dependsOn(checkReleaseKey) }

@@ -8,6 +8,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
 NOTES=${1:-"Batbloom $VERSION"}
+stop() { echo "STOPPED, nothing was published: $1" >&2; exit 1; }
+
+# Without the key nothing below makes sense: ask first.
+./gradlew --no-daemon -q checkReleaseKey || stop "the signing key wasn't found (see the message above)."
 
 ./gradlew --no-daemon testDebugUnitTest lintDebug
 
@@ -23,8 +27,16 @@ else
   echo "No emulator running (or SKIP_UI_TESTS=1): skipping UI tests"
 fi
 
+APK=app/build/outputs/apk/release/app-release.apk
+rm -f "$APK" # never an old one
 ./gradlew --no-daemon assembleRelease
-cp app/build/outputs/apk/release/app-release.apk "Batbloom-$VERSION.apk"
+[ -f "$APK" ] || stop "no signed APK was built."
+# Last look at what goes out: signed, and not with the test key every Android developer has.
+APKSIGNER=$(ls -d "${ANDROID_HOME:-$LOCALAPPDATA/Android/Sdk}"/build-tools/*/apksigner* 2>/dev/null | sort -V | tail -1)
+[ -n "$APKSIGNER" ] || stop "apksigner (Android SDK build-tools) wasn't found, so the APK's signature can't be checked."
+SIGNER=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null) || stop "the APK isn't signed."
+if grep -q "CN=Android Debug" <<< "$SIGNER"; then stop "the APK is signed with the test key."; fi
+cp "$APK" "Batbloom-$VERSION.apk"
 gh release create "v$VERSION" "Batbloom-$VERSION.apk" --repo MalluGitWayne/batbloom --title "Batbloom $VERSION" --notes "$NOTES"
 # The APK now lives on GitHub: no copy is kept here (they added up to 147 MB).
 rm -f "Batbloom-$VERSION.apk"

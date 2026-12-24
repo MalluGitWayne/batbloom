@@ -122,6 +122,13 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun theMainWidgetCanBeMadeAsNarrowAsALauncherAllows() {
+        fun side(space: Float, wDp: Int, share: Float) = com.malluwayne.batbloom.widget.BloomWidget.plantSide(space, wDp * share)
+        for (w in 1..400) for (space in listOf(-80f, 0f, 60f, 300f)) for (share in listOf(0.46f, 0.62f)) assertTrue(side(space, w, share) in 0f..w * share)
+        assertEquals(56f, side(10f, 330, 0.46f)); assertEquals(114f, side(114f, 330, 0.46f)) // as before where there's room
+        assertEquals(100 * 0.46f, side(114f, 100, 0.46f))
+    }
+
     @Test fun theOnlyAdviceToUninstallSaysWhatItDeletesAndToBackUpFirst() {
         val s = com.malluwayne.batbloom.update.SelfUpdate.OTHER_KEY
         assertTrue("deletes all your data" in s)

@@ -80,6 +80,9 @@ class BloomWidget : AppWidgetProvider() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        /** How big today's plant is drawn in [space] dp of height: at least 56, but never wider than [widest], however narrow the widget. */
+        internal fun plantSide(space: Float, widest: Float): Float = space.coerceIn(minOf(56f, widest), widest)
+
         /** Widget size in dp (portrait: the launcher reports min width and max height for it). */
         internal fun sizeDp(manager: AppWidgetManager, id: Int, defW: Int, defH: Int): Pair<Int, Int> {
             val o = manager.getAppWidgetOptions(id)
@@ -234,7 +237,7 @@ class BloomWidget : AppWidgetProvider() {
                 // Otherwise it stands on the right beside the text.
                 val expanded = hDp >= 250
                 val textTop = 14f + 19f + 45f + lines.size * 17f + 10f
-                val side = if (expanded) (bottom - textTop).coerceIn(56f, wDp * 0.62f) else (bottom - 16f).coerceIn(56f, wDp * 0.46f)
+                val side = if (expanded) plantSide(bottom - textTop, wDp * 0.62f) else plantSide(bottom - 16f, wDp * 0.46f)
                 val cx = if (expanded) wDp / 2f else wDp * 0.72f
                 val box = floatArrayOf(cx - side / 2, bottom - side, cx + side / 2, bottom)
                 // The text block's height (title, big number, the lines below) decides how tall the small plants can be.

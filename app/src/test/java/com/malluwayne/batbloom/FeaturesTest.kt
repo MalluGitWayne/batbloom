@@ -20,7 +20,7 @@ import java.time.ZoneId
 
 class FeaturesTest {
     private val zone = ZoneId.of("Asia/Kolkata")
-    private val today = LocalDate.of(2026, 12, 10)
+    private val today = LocalDate.of(2026, 3, 26)
 
     private fun study(subject: String, daysAgo: Long, ok: Boolean = true) = SessionEntity(
         startedAt = today.minusDays(daysAgo).atTime(10, 0).atZone(zone).toInstant().toEpochMilli(),
@@ -46,7 +46,7 @@ class FeaturesTest {
             ),
             unlocks = listOf(UnlockEntity("bat_orchid", 150, 99)),
             allowed = listOf(AllowedAppEntity("com.dictionary")),
-            doses = listOf(DoseLogEntity("2026-11-21-AM", 1, 0.5, 1.0, "TAKEN", 1000)),
+            doses = listOf(DoseLogEntity("2026-03-07-AM", 1, 0.5, 1.0, "TAKEN", 1000)),
             badges = listOf(BadgeEntity("quit_day", 4000)),
             prefs = mapOf("plant" to "glowcap", "minutes" to 45, "tablet_mg" to 0.5f, "reminders" to true, "custom_tags" to setOf("Revision"), "big" to 5_000_000_000L),
         )
@@ -75,8 +75,8 @@ class FeaturesTest {
 
 class CalendarWidgetTest {
     private val zone = java.time.ZoneId.of("Asia/Kolkata")
-    private val today = java.time.LocalDate.of(2026, 11, 21)
-    private fun s(d: Int, min: Int, ok: Boolean = true, month: Int = 11, tag: String = "Study") = com.malluwayne.batbloom.data.SessionEntity(
+    private val today = java.time.LocalDate.of(2026, 5, 21)
+    private fun s(d: Int, min: Int, ok: Boolean = true, month: Int = 5, tag: String = "Study") = com.malluwayne.batbloom.data.SessionEntity(
         startedAt = java.time.LocalDate.of(2026, month, d).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
         plannedMinutes = min, tag = tag, plantId = "moonflower",
         status = if (ok) com.malluwayne.batbloom.data.Status.DONE else com.malluwayne.batbloom.data.Status.FAILED,
@@ -84,7 +84,7 @@ class CalendarWidgetTest {
 
     @org.junit.Test fun studyMonth() {
         val c = com.malluwayne.batbloom.widget.Calendars.study(
-            listOf(s(21, 25), s(21, 95), s(20, 30), s(3, 10), s(4, 60, ok = false), s(30, 99, month = 10), s(19, 10, tag = "Craving")),
+            listOf(s(21, 25), s(21, 95), s(20, 30), s(3, 10), s(4, 60, ok = false), s(30, 99, month = 4), s(19, 10, tag = "Craving")),
             today, zone, goal = 120,
         )
         org.junit.Assert.assertEquals(setOf(21, 20, 3), c.level.keys)
@@ -95,13 +95,13 @@ class CalendarWidgetTest {
     }
 
     @org.junit.Test fun smokeFreeMonth() {
-        val quit = java.time.LocalDate.of(2026, 11, 10)
+        val quit = java.time.LocalDate.of(2026, 5, 10)
         val c = com.malluwayne.batbloom.widget.Calendars.smokeFree(quit, today, zone, 10, 20, 340.0)
         org.junit.Assert.assertEquals((10..21).toSet(), c.level.keys)
         org.junit.Assert.assertEquals(10, c.special)
         org.junit.Assert.assertEquals("12" to "days smoke-free", c.figures[0])
         org.junit.Assert.assertEquals("12" to "clean in a row", c.figures[1])
-        val before = com.malluwayne.batbloom.widget.Calendars.smokeFree(java.time.LocalDate.of(2026, 11, 28), today, zone, 10, 20, 340.0)
+        val before = com.malluwayne.batbloom.widget.Calendars.smokeFree(java.time.LocalDate.of(2026, 5, 28), today, zone, 10, 20, 340.0)
         org.junit.Assert.assertTrue(before.level.isEmpty())
         org.junit.Assert.assertEquals("7" to "days to quit day", before.figures[0])
     }
@@ -109,7 +109,7 @@ class CalendarWidgetTest {
 
 class PeriodsTest {
     private val zone = java.time.ZoneId.of("Asia/Kolkata")
-    private val today = java.time.LocalDate.of(2026, 11, 25)
+    private val today = java.time.LocalDate.of(2026, 3, 11)
     private fun s(daysAgo: Long, hour: Int, min: Int, ok: Boolean = true, tag: String = "Study") = com.malluwayne.batbloom.data.SessionEntity(
         startedAt = today.minusDays(daysAgo).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
         plannedMinutes = min, tag = tag, plantId = "moonflower",
@@ -188,12 +188,12 @@ class AutoBackupTest {
 
     @org.junit.Test fun pruneKeepsNewestFour() {
         val names = listOf(
-            "batbloom-auto-2026-11-01.json", "batbloom-auto-2026-11-08.json", "batbloom-auto-2026-11-15.json",
-            "batbloom-auto-2026-11-22.json", "batbloom-auto-2026-11-29.json", "my-notes.json", "batbloom-backup-2026-11-02.json",
+            "batbloom-auto-2026-02-15.json", "batbloom-auto-2026-02-22.json", "batbloom-auto-2026-03-01.json",
+            "batbloom-auto-2026-03-08.json", "batbloom-auto-2026-03-15.json", "my-notes.json", "batbloom-backup-2026-02-16.json",
         )
-        org.junit.Assert.assertEquals(listOf("batbloom-auto-2026-11-01.json"), A.toDelete(names))
+        org.junit.Assert.assertEquals(listOf("batbloom-auto-2026-02-15.json"), A.toDelete(names))
         org.junit.Assert.assertTrue(A.toDelete(names.take(3)).isEmpty())
-        org.junit.Assert.assertEquals("batbloom-auto-2026-11-21.json", A.fileName(java.time.LocalDate.of(2026, 11, 21)))
+        org.junit.Assert.assertEquals("batbloom-auto-2026-03-07.json", A.fileName(java.time.LocalDate.of(2026, 3, 7)))
     }
 }
 

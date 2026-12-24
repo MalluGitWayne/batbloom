@@ -13,7 +13,7 @@ object DoseStatus {
     const val SKIPPED = "SKIPPED"
 }
 
-/** One row per scheduled dose the user acted on. [key] is the dose slot, e.g. "2026-11-21-AM". */
+/** One row per scheduled dose the user acted on. [key] is the dose slot, e.g. "2026-01-31-AM". */
 @Entity(tableName = "dose_log")
 data class DoseLogEntity(
     @PrimaryKey val key: String,

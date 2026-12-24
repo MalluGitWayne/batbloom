@@ -36,7 +36,7 @@ Ticked = fixed on the branch `easy-to-use`.
 
 ## Needs your decision
 
-- **This repository is public.** It holds no passwords or keys, but the code and its history show your quit day and course start date, and one old commit shows a Gmail address. Making the repository private hides them, but then the app can't check for updates any more. Rewriting the history is possible too, but can't be undone.
+- **This repository is public.** It holds no passwords or keys, but its history shows your quit day and course start date (the current code no longer does), and one old commit shows a Gmail address. Making the repository private hides them, but then the app can't check for updates any more. Rewriting the history is possible too, but can't be undone.
 - **Weekly backup is off until you pick a folder** (Settings › Backup). Until then nothing is copied off the phone.
 
 ## Features that must keep working

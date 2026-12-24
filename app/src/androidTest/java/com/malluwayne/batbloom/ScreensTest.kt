@@ -104,6 +104,32 @@ class ScreensTest {
         }
     }
 
+    /** Data from a version that didn't save the dates: they're asked for, and stay empty with "Not now". */
+    @Test fun missingDatesAreAskedFor() {
+        val app = BatbloomApp.instance
+        val sp = app.getSharedPreferences("batbloom", android.content.Context.MODE_PRIVATE)
+        val was = app.prefs.quitDate.value
+        sp.edit().putString("ask_dates", "course,quit").commit()
+        val asking = com.malluwayne.batbloom.data.Prefs(app)
+        org.junit.Assert.assertEquals(2, asking.askDates.value.size)
+        fun swap(p: com.malluwayne.batbloom.data.Prefs) = BatbloomApp::class.java.getDeclaredField("prefs").apply { isAccessible = true }.set(app, p)
+        val own = app.prefs
+        try {
+            rule.runOnUiThread { swap(asking) }
+            rule.activityRule.scenario.recreate(); rule.waitForIdle()
+            rule.onNodeWithText("Two dates are missing").assertIsDisplayed()
+            rule.onNodeWithText("Set your quit day").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("OK").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("A date is missing").assertIsDisplayed()
+            org.junit.Assert.assertEquals(java.time.LocalDate.now(), asking.quitDate.value)
+            rule.onNodeWithText("Not now").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("A date is missing").assertDoesNotExist()
+            org.junit.Assert.assertTrue(!sp.contains("ask_dates"))
+        } finally {
+            rule.runOnUiThread { swap(own); own.setQuitDate(was); own.datesAsked() }
+        }
+    }
+
     /** Choosing what a forgotten session was for must not change what the next one is for. */
     @Test fun addingAPastSessionLeavesTheNextOneAlone() {
         val p = BatbloomApp.instance.prefs

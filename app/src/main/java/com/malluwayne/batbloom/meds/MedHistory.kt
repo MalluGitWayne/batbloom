@@ -49,7 +49,7 @@ object MedHistory {
             )
         }
         val courseEntries = course.mapNotNull { d ->
-            // Keys look like "2026-11-21-AM".
+            // Keys look like "2026-01-31-AM".
             val date = runCatching { LocalDate.parse(d.key.take(10)) }.getOrNull() ?: return@mapNotNull null
             val time = schedule.timeFor(date, d.key.endsWith("AM"))
             HistoryEntry(

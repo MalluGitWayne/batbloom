@@ -336,19 +336,39 @@ class Prefs(context: Context) {
     companion object {
         private const val COURSE_ON = "course_on"
 
+        /** Dates only the user knows: [ASK_DATES] lists which are still to be asked for. */
+        const val ASK_COURSE = "course"
+        const val ASK_QUIT = "quit"
+        private const val ASK_DATES = "ask_dates"
+
         /**
-         * Up to 1.46 every install had one particular course and quit day built in, saved only if edited. An install
-         * from then ([existing]; also a restored backup) relies on them, so they're written down once; a new one
-         * starts with neither. Committed at once: from the next start on, a new install looks like an old one.
+         * Up to 1.46 the course's start and the quit day were saved only if edited, so an install or a backup from then
+         * ([existing]) may not have them. They're never guessed: the course stays off and the quit day empty, and the
+         * user is asked. A new install starts with neither. Committed at once: from the next start on, a new install
+         * looks like an old one.
          */
         fun settleCourse(sp: android.content.SharedPreferences, existing: Boolean) {
-            if (sp.contains(COURSE_ON)) return
+            val started = sp.contains("course_start")
+            if (sp.contains(COURSE_ON)) {
+                // On without a first day (a damaged or edited backup): it would start over every day.
+                if (sp.getBoolean(COURSE_ON, false) && !started) sp.edit(commit = true) { putBoolean(COURSE_ON, false).putString(ASK_DATES, ASK_COURSE) }
+                return
+            }
+            val missing = listOfNotNull(if (existing && !started) ASK_COURSE else null, if (existing && !sp.contains("quit_date")) ASK_QUIT else null)
             sp.edit(commit = true) {
-                putBoolean(COURSE_ON, existing)
-                if (existing && !sp.contains("course_start")) putString("course_start", "2026-11-21")
-                if (existing && !sp.contains("quit_date")) putString("quit_date", "2026-11-28")
+                putBoolean(COURSE_ON, existing && started)
+                if (missing.isNotEmpty()) putString(ASK_DATES, missing.joinToString(","))
             }
         }
+    }
+
+    /** What an old version or backup didn't have (see [settleCourse]): asked for once, when the app is opened. */
+    private val _askDates = MutableStateFlow(sp.getString(ASK_DATES, null).orEmpty().split(',').filter { it.isNotBlank() }.toSet())
+    val askDates: StateFlow<Set<String>> = _askDates
+    fun datesAsked(which: Set<String> = _askDates.value) {
+        val left = _askDates.value - which
+        sp.edit { if (left.isEmpty()) remove(ASK_DATES) else putString(ASK_DATES, left.joinToString(",")) }
+        _askDates.value = left
     }
 
     private fun date(key: String, default: String?): LocalDate? {

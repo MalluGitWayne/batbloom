@@ -25,8 +25,8 @@ import org.junit.Test
 
 /** Your data survives an update from an old version, and a restore. Uses its own database and settings files. */
 class DataSafetyTest {
-    /** Up to 1.46 one course and quit day were built in and saved only if edited: an update must not lose them. */
-    @Test fun anUpdatedInstallKeepsTheBuiltInPlanAndANewOneStartsWithNone() {
+    /** Up to 1.46 the course's start and the quit day were saved only if edited: what isn't there is asked, never made up. */
+    @Test fun datesAnOldInstallDidNotSaveAreAskedForNotGuessed() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val sp = base.getSharedPreferences("test_settle", Context.MODE_PRIVATE)
         fun settled(existing: Boolean, before: SharedPreferences.Editor.() -> Unit = {}): Map<String, *> {
@@ -35,18 +35,60 @@ class DataSafetyTest {
             return sp.all
         }
         try {
-            assertEquals(mapOf("course_on" to true, "course_start" to "2026-11-21", "quit_date" to "2026-11-28"), settled(true))
-            // What was edited stays, a cleared quit day (saved as "") included.
+            assertEquals(mapOf("course_on" to false, "ask_dates" to "course,quit"), settled(true))
+            // What was saved stays, a cleared quit day (saved as "") included.
             assertEquals(
                 mapOf("course_on" to true, "course_start" to "2026-12-01", "quit_date" to ""),
                 settled(true) { putString("course_start", "2026-12-01"); putString("quit_date", "") },
             )
+            assertEquals(mapOf("course_on" to false, "quit_date" to "2026-12-01", "ask_dates" to "course"), settled(true) { putString("quit_date", "2026-12-01") })
             assertEquals(mapOf("course_on" to false), settled(false))
             // Decided once: the next start, when the database exists, changes nothing.
             Prefs.settleCourse(sp, existing = true)
             assertEquals(mapOf("course_on" to false), sp.all)
+            // 1.47 and later saved both: left exactly as they are.
+            val saved = mapOf("course_on" to true, "course_start" to "2026-12-01", "quit_date" to "2026-12-08")
+            assertEquals(saved, settled(true) { putBoolean("course_on", true); putString("course_start", "2026-12-01"); putString("quit_date", "2026-12-08") })
+            // On, but without a first day: it must not start over every day.
+            assertEquals(mapOf("course_on" to false, "ask_dates" to "course"), settled(true) { putBoolean("course_on", true) })
         } finally {
             sp.edit().clear().commit()
+        }
+    }
+
+    /** Backups of every kind made so far, restored and then opened as the app does it. */
+    @Test fun oldBackupsRestore() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val sp = c.getSharedPreferences("batbloom", Context.MODE_PRIVATE)
+        val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val session = """{"id":3,"startedAt":5,"plannedMinutes":25,"endedAt":9,"status":"DONE","tag":"Study","subject":null,"plantId":"moonflower","failReason":null,"round":null"""
+        val dose = """"doses":[{"key":"2026-12-03-AM","day":3,"mg":0.5,"tablets":1,"status":"TAKEN","actedAt":7}]"""
+        val med = """"meds":[{"id":4,"name":"Metformin","form":"Tablet","strength":500,"unit":"mg","shape":"Round","color1":1,"color2":1,"background":1,"notes":null,"frequency":"Daily","weekdays":0,"intervalDays":2,"times":"08:00*1","startDate":"2026-12-01","endDate":null,"stock":20,"archived":false,"createdAt":1}],"medLogs":[{"id":1,"medId":4,"slot":"2026-12-02T08:00","status":"TAKEN","quantity":1,"actedAt":8}]"""
+        suspend fun restore(json: String): Prefs { Backup.restore(c, db, Backup.fromJson(json)); return Prefs(c) }
+        val dates = """"course_start":{"t":"s","v":"2026-12-01"},"quit_date":{"t":"s","v":"2026-12-08"}"""
+        try {
+            // Format 1 (with coins and cravings) and 2, from before medications and without the dates.
+            for (extra in listOf(""","coins":30,"cravingIntensity":4,"cravingTrigger":"Tea"}""" to """"format":1,"slips":[{"id":1,"at":5,"count":1,"note":null}]""", "}" to """"format":2""")) {
+                val p = restore("""{"app":"batbloom",${extra.second},"sessions":[$session${extra.first}],$dose,"prefs":{"goal":{"t":"i","v":90},"am_time":{"t":"i","v":25200}}}""")
+                assertEquals(25, db.backup().sessions().single().plannedMinutes); assertEquals(1, db.backup().doses().size)
+                assertEquals("nothing is filled in", null to false, p.quitDate.value to p.schedule.value.on)
+                assertEquals(setOf(Prefs.ASK_COURSE, Prefs.ASK_QUIT), p.askDates.value)
+                assertTrue(!p.courseStarted && !sp.contains("quit_date"))
+                assertEquals("the times that were saved are kept", 7, p.schedule.value.amTime.hour)
+                // Answered: kept, and not asked again.
+                p.setSchedule(p.schedule.value.copy(start = java.time.LocalDate.of(2026, 12, 1), on = true)); p.datesAsked(setOf(Prefs.ASK_COURSE)); p.datesAsked()
+                val again = Prefs(c)
+                assertTrue(again.askDates.value.isEmpty() && again.schedule.value.on); assertEquals(3, again.schedule.value.dayNumber(java.time.LocalDate.of(2026, 12, 3)))
+            }
+            // Before 1.47 with edited dates; 1.47 and 1.48, which always have them.
+            for (on in listOf("", """"course_on":{"t":"b","v":true},""")) {
+                val p = restore("""{"app":"batbloom","format":3,"sessions":[$session}],$dose,$med,"prefs":{$on$dates}}""")
+                assertEquals("2026-12-01" to "2026-12-08", "${p.schedule.value.start}" to "${p.quitDate.value}")
+                assertTrue(p.schedule.value.on && p.askDates.value.isEmpty())
+                assertEquals("Metformin", db.backup().meds().single().name); assertEquals(1, db.backup().medLogs().size)
+            }
+        } finally {
+            db.close(); sp.edit().clear().commit(); c.filesDir.deleteRecursively()
         }
     }
 

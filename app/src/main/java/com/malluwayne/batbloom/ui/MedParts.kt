@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.data.MedEntity
+import com.malluwayne.batbloom.data.Prefs
 import com.malluwayne.batbloom.meds.MedSchedule
 import com.malluwayne.batbloom.meds.Meds
 import com.malluwayne.batbloom.quit.DoseAlarms
@@ -42,6 +43,44 @@ import kotlinx.coroutines.launch
 
 
 // Small pieces shared by the Meds screens: rows, chips, steppers and dialogs.
+
+/** After an update from 1.46 or a restore of a backup from then: the dates it didn't have. Nothing is filled in for you. */
+@Composable
+fun MissingDatesAsk() {
+    val app = BatbloomApp.instance
+    val ctx = LocalContext.current
+    val prefs = app.prefs
+    val ask by prefs.askDates.collectAsState()
+    if (ask.isEmpty()) return
+    val today = rememberToday()
+    var pick by remember { mutableStateOf<String?>(null) }
+    // The dose log says which day of the course each dose was: the calendar opens on the first day that gives.
+    val doses by app.repo.doses.collectAsState(emptyList())
+    val first = doses.firstOrNull()?.let { d -> runCatching { LocalDate.parse(d.key.take(10)).minusDays(d.day - 1L) }.getOrNull() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = {},
+        title = { Text(if (ask.size == 1) "A date is missing" else "Two dates are missing") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                Text("Your data comes from an older Batbloom that didn't save ${if (ask.size == 1) "this date" else "these dates"}. Everything else is here.")
+                if (Prefs.ASK_COURSE in ask) {
+                    Text("Until day 1 is set, your varenicline course is off and has no reminders.", color = Muted)
+                    CardLink({ pick = Prefs.ASK_COURSE }) { Text("Set day 1 of the course") }
+                }
+                if (Prefs.ASK_QUIT in ask) CardLink({ pick = Prefs.ASK_QUIT }) { Text("Set your quit day") }
+                Text("You can also set them later, in Meds › Varenicline and in Quit.", color = Muted)
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton({ prefs.datesAsked() }) { Text("Not now") } },
+    )
+    pick?.let { which ->
+        DateDialog(if (which == Prefs.ASK_COURSE) first ?: today else prefs.quitDate.value ?: today, { pick = null }) { date ->
+            if (which == Prefs.ASK_COURSE) { prefs.setSchedule(prefs.schedule.value.copy(start = date, on = true)); DoseAlarms.scheduleNext(ctx) }
+            else prefs.setQuitDate(date)
+            prefs.datesAsked(setOf(which))
+        }
+    }
+}
 
 @Composable
 internal fun RemindersPage(modifier: Modifier, onBack: () -> Unit) = SubPage("Reminders", "Medications", modifier, onBack = onBack) {

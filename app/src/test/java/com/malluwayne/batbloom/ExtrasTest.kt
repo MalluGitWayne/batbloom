@@ -18,7 +18,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 class ExtrasTest {
-    private val start = LocalDate.of(2026, 11, 23)
+    private val start = LocalDate.of(2026, 3, 9)
 
     @Test fun taperPhases() {
         val phases = listOf(
@@ -56,7 +56,7 @@ class ExtrasTest {
     @Test fun newBadges() {
         val b = com.malluwayne.batbloom.quit.Badges
         val f = com.malluwayne.batbloom.quit.FocusFacts(mcqTotal = 600, bestMock = 55, breathing = 1, medStreak = 7)
-        val e = b.earned(start, DoseSchedule(LocalDate.of(2026, 11, 21)), null, facts = f)
+        val e = b.earned(start, DoseSchedule(LocalDate.of(2026, 3, 7)), null, facts = f)
         assertTrue(listOf("mcq500", "mock_pass", "breathe1", "meds7").all { it in e })
         assertTrue(listOf("mcq2000", "mock60", "breathe10", "meds30").none { it in e })
         assertEquals(b.all.size, b.all.map { it.id }.toSet().size)
@@ -94,7 +94,7 @@ class ExtrasTest {
         val back = ExamPlan.parseTests(ExamPlan.formatTests(listOf(t1, t2.copy(parts = emptyMap()))))
         assertEquals(t1.parts, back.first().parts)
         assertTrue(back.last().parts.isEmpty())
-        assertEquals(1, ExamPlan.parseTests("""[{"d":"2026-11-20","n":"old","s":120,"t":300}]""").size)
+        assertEquals(1, ExamPlan.parseTests("""[{"d":"2026-03-06","n":"old","s":120,"t":300}]""").size)
     }
 
     @Test fun mcqAndTests() {
@@ -134,7 +134,7 @@ class ExtrasTest {
         assertEquals("10.5", com.malluwayne.batbloom.ui.decimalInput("10,5"))
         assertEquals("1.25", com.malluwayne.batbloom.ui.decimalInput("1.2.5"))
         // One bad saved test doesn't lose the others
-        val json = """[{"d":"2026-11-20","n":"ok","s":120,"t":300},{"d":"bad"},{"d":"2026-11-21","n":"ok2","s":130,"t":300,"p":{"Anatomy":[1]}}]"""
+        val json = """[{"d":"2026-03-06","n":"ok","s":120,"t":300},{"d":"bad"},{"d":"2026-03-07","n":"ok2","s":130,"t":300,"p":{"Anatomy":[1]}}]"""
         assertEquals(listOf("ok", "ok2"), ExamPlan.parseTests(json).map { it.name })
         assertEquals(mapOf(start to 5), ExamPlan.parseMcq("""{"$start":5,"nope":3}"""))
         // Every-30-days medication still has a next time
@@ -174,7 +174,7 @@ class ExtrasTest {
             com.malluwayne.batbloom.data.MedLogEntity(4, 99, "${start}T08:00", "TAKEN", 1.0, ms(start.atTime(8, 0))), // deleted med: left out
         )
         val course = listOf(com.malluwayne.batbloom.data.DoseLogEntity("$start-AM", 5, 0.5, 1.0, "TAKEN", ms(start.atTime(8, 5))))
-        val e = com.malluwayne.batbloom.meds.MedHistory.entries(listOf(m), logs, course, DoseSchedule(LocalDate.of(2026, 11, 21)), zone)
+        val e = com.malluwayne.batbloom.meds.MedHistory.entries(listOf(m), logs, course, DoseSchedule(LocalDate.of(2026, 3, 7)), zone)
         assertEquals(4, e.size)
         assertEquals(listOf(start.plusDays(1), start.plusDays(1), start, start), e.map { it.day }) // newest day first
         val late = e.first { it.scheduled == start.atTime(20, 0) }
@@ -200,7 +200,7 @@ class ExtrasTest {
 
     @Test fun weeklySummaryTiming() {
         val zone = java.time.ZoneId.of("Asia/Kolkata")
-        val sunday = LocalDate.of(2026, 11, 29) // a Sunday
+        val sunday = LocalDate.of(2026, 3, 15) // a Sunday
         fun at(d: LocalDate, h: Int, m: Int = 0) = d.atTime(h, m).atZone(zone)
         val w = com.malluwayne.batbloom.guard.Reminders
         // Before 7 PM on Sunday: tonight
@@ -217,7 +217,7 @@ class ExtrasTest {
 
     @Test fun pdfRows() {
         val med = MedEntity(id = 2, name = "Vitamin D", form = "Capsule", strength = 1000.0, unit = "IU", startDate = start.toString(), notes = "after food")
-        val rows = MedListPdf.rows(listOf(med, med.copy(id = 3, name = "Old", archived = true)), DoseSchedule(LocalDate.of(2026, 11, 21)), LocalDate.of(2026, 11, 24))
+        val rows = MedListPdf.rows(listOf(med, med.copy(id = 3, name = "Old", archived = true)), DoseSchedule(LocalDate.of(2026, 3, 7)), LocalDate.of(2026, 3, 10))
         assertEquals(listOf("Varenicline", "Vitamin D"), rows.map { it.name })
         assertTrue(rows[1].detail.contains("1000 IU"))
         assertEquals("after food", rows[1].notes)

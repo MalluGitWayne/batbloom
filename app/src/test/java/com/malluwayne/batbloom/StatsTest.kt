@@ -13,7 +13,7 @@ import java.time.ZoneId
 
 class StatsTest {
     private val zone = ZoneId.of("Asia/Kolkata")
-    private val today = LocalDate.of(2026, 11, 25) // a Wednesday
+    private val today = LocalDate.of(2026, 3, 11) // a Wednesday
 
     private fun at(date: LocalDate, hour: Int = 10) = date.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
 
@@ -35,7 +35,7 @@ class StatsTest {
         )
         val st = Stats.compute(list, today, zone)
         assertEquals(75, st.todayMinutes)
-        // Week starts Monday 23 Nov: today, -1 (Tue), -2 (Mon)
+        // Week starts Monday 9 Mar: today, -1 (Tue), -2 (Mon)
         assertEquals(75 + 30 + 10, st.weekMinutes)
         assertEquals(3, st.streakDays)
         assertEquals(6, st.completed)
@@ -48,12 +48,12 @@ class StatsTest {
     }
 
     @Test fun quitAndExamLines() {
-        val quit = LocalDate.of(2026, 11, 28)
-        assertEquals("Quit day in 7 days", Stats.quitLine(quit, LocalDate.of(2026, 11, 21)))
-        assertEquals("Quit day is tomorrow", Stats.quitLine(quit, LocalDate.of(2026, 11, 27)))
+        val quit = LocalDate.of(2026, 3, 14)
+        assertEquals("Quit day in 7 days", Stats.quitLine(quit, LocalDate.of(2026, 3, 7)))
+        assertEquals("Quit day is tomorrow", Stats.quitLine(quit, LocalDate.of(2026, 3, 13)))
         assertEquals("Quit day is today. You've got this", Stats.quitLine(quit, quit))
-        assertEquals("Smoke-free day 2", Stats.quitLine(quit, LocalDate.of(2026, 11, 29)))
-        assertEquals("Smoke-free day 3", Stats.quitLine(quit, LocalDate.of(2026, 11, 30)))
+        assertEquals("Smoke-free day 2", Stats.quitLine(quit, LocalDate.of(2026, 3, 15)))
+        assertEquals("Smoke-free day 3", Stats.quitLine(quit, LocalDate.of(2026, 3, 16)))
         assertEquals("FMGE in 10 days", Stats.examLine(today.plusDays(10), today))
     }
 

@@ -245,6 +245,7 @@ private fun AppRoot() {
     BackHandler(enabled = tab != Tab.Home.ordinal) { Nav.tab.value = Tab.Home.ordinal }
     InstallConfirmLauncher()
     NotificationAsk()
+    com.malluwayne.batbloom.ui.MissingDatesAsk()
     com.malluwayne.batbloom.ui.AchievementCelebrations()
     // While a plant grows, the Focus tab shows only the session. Back still leads to Home and the other tabs.
     val session by FocusEngine.state.collectAsState()

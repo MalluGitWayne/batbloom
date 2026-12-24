@@ -178,6 +178,13 @@ class SystemTest {
         }
     }
 
+    @Test fun callScreensNeverFailASession() {
+        val ok = com.malluwayne.batbloom.focus.Device.systemAllowed(ctx)
+        assertTrue(ok.containsAll(listOf("com.android.incallui", "com.samsung.android.incallui", "com.android.server.telecom", "com.android.systemui")))
+        // Nothing that's an app of its own.
+        assertTrue(ok.none { it in setOf("com.android.settings", "com.android.chrome", "com.google.android.documentsui", "com.google.android.youtube") })
+    }
+
     @Test fun onlyBatbloomsOwnLaunchersCarryTheMark() {
         fun intent(a: String) = Intent(ctx, MainActivity::class.java).setAction(a)
         assertFalse(LaunchMark.isOurs(ctx, intent(MainActivity.ACTION_FOCUS)))

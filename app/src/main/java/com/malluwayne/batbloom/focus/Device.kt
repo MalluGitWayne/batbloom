@@ -22,6 +22,15 @@ object Device {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    /**
+     * Android's own pages for choosing a file, sharing and installing, which Batbloom opens. The file ones are also a
+     * Files app, so they're only fine when opened from Batbloom ([AllowPolicy]).
+     */
+    val HELPERS = setOf(
+        "com.android.documentsui", "com.google.android.documentsui", "com.sec.android.app.myfiles",
+        "com.android.intentresolver", "com.google.android.packageinstaller",
+    )
+
     /** Apps that never fail a session: home screens, phone calls, system UI. */
     fun systemAllowed(context: Context): Set<String> {
         val pm = context.packageManager
@@ -30,11 +39,15 @@ object Device {
         val launchers = pm.queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY)
             .map { it.activityInfo.packageName }
             .filter { it != "com.android.settings" }
-        val dialer = runCatching { (context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager).defaultDialerPackage }.getOrNull()
-        return (launchers + listOfNotNull(dialer) + listOf(
+        val telecom = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+        val dialer = runCatching { telecom.defaultDialerPackage }.getOrNull()
+        // The phone's own call screen, also when another app is set for calls.
+        val builtIn = runCatching { if (Build.VERSION.SDK_INT >= 29) telecom.systemDialerPackage else null }.getOrNull()
+        return (launchers + listOfNotNull(dialer, builtIn) + listOf(
             "android",
             "com.android.systemui",
             "com.android.incallui",
+            "com.samsung.android.incallui", // Samsung's call screen is an app of its own
             "com.android.server.telecom",
             "com.android.permissioncontroller",
             "com.google.android.permissioncontroller",
@@ -51,19 +64,21 @@ object Device {
 /** Tracks which app is on screen from the usage event stream (needs Usage access). */
 class ForegroundAppReader(context: Context) {
     private val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-    private var current: String? = context.packageName
+    private val trail = Trail(context.packageName, Device.HELPERS)
+    /** The app the one on screen was opened from. */
+    val from: String? get() = trail.from
     private var lastQuery = System.currentTimeMillis()
     private val event = UsageEvents.Event()
 
     fun poll(now: Long): String? {
         // Overlap the window a little: events are sometimes written a moment late.
-        val events = runCatching { usm.queryEvents(lastQuery - 5_000, now) }.getOrNull() ?: return current
+        val events = runCatching { usm.queryEvents(lastQuery - 5_000, now) }.getOrNull() ?: return trail.current
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             @Suppress("DEPRECATION")
-            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) current = event.packageName
+            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) trail.moved(event.packageName)
         }
         lastQuery = now
-        return current
+        return trail.current
     }
 }

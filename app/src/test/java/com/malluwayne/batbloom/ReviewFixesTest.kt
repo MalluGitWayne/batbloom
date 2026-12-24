@@ -122,6 +122,19 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun theFilePageIsFineFromBatbloomAndNotAsAnAppOfItsOwn() {
+        val files = "com.google.android.documentsui"
+        val share = "com.android.intentresolver"
+        val helpers = com.malluwayne.batbloom.focus.Device.HELPERS
+        val policy = com.malluwayne.batbloom.focus.AllowPolicy("bat", setOf("home"), emptySet(), helpers)
+        fun after(vararg apps: String) = com.malluwayne.batbloom.focus.Trail("bat", helpers).run { apps.forEach(::moved); policy.isAllowed(current, from) }
+        assertTrue(after(files)); assertTrue(after(files, files)); assertTrue(after(share, files)); assertTrue(after(files, "bat", share))
+        assertFalse(after("home", files)) // the Files app opened by itself
+        assertFalse(after("home", share, files)); assertFalse(after("video", "home", files))
+        assertFalse(after(share, "drive")) // on to another app: that's leaving
+        assertFalse(after("drive", files))
+    }
+
     @Test fun anAlarmOverTheLockScreenIsNotLeavingButAnAppAfterUnlockingIs() {
         val g = com.malluwayne.batbloom.focus.LeaveGuard(10_000)
         val ok = com.malluwayne.batbloom.focus.Verdict.Ok

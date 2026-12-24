@@ -80,9 +80,23 @@ class AllowPolicy(
     private val ownPackage: String,
     private val systemAllowed: Set<String>,
     private val userAllowed: Set<String>,
+    /** Pages of Android that Batbloom opens itself (choosing a file, sharing): fine only when reached from Batbloom. */
+    private val helpers: Set<String> = emptySet(),
 ) {
-    fun isAllowed(pkg: String): Boolean =
-        pkg == ownPackage || pkg in systemAllowed || pkg in userAllowed
+    /** [from]: the app that was on screen before [pkg], helper pages left out. */
+    fun isAllowed(pkg: String, from: String? = null): Boolean =
+        pkg == ownPackage || pkg in systemAllowed || pkg in userAllowed || (pkg in helpers && from == ownPackage)
+}
+
+/** Which app is on screen, and which one it was opened from (pages in [helpers] don't count as one). */
+class Trail(var current: String, private val helpers: Set<String> = emptySet()) {
+    var from: String? = null
+        private set
+
+    fun moved(to: String) {
+        if (to != current && current !in helpers) from = current
+        current = to
+    }
 }
 
 sealed interface Verdict {

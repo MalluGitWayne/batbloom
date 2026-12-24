@@ -82,7 +82,10 @@ class FocusService : Service() {
                     else -> { showPlaceholder(); stop() }
                 }
             }
-            ACTION_STOP -> (FocusEngine.state.value as? State.Running)?.let { stopStopwatch(it) } ?: stop()
+            // Too early, a stopwatch wilts: "Stop" in the notification asks first then, as the app does.
+            ACTION_STOP -> (FocusEngine.state.value as? State.Running)?.let {
+                if (intent.getBooleanExtra(EXTRA_SURE, false) || Rules.stopwatchCounts(now() - it.startAt)) stopStopwatch(it) else askGiveUp(stopping = true)
+            } ?: if (FocusEngine.isActive) showOngoing() else stop()
             // From the session notification: let notifications through again, keep focusing.
             ACTION_DND_OFF -> { Dnd.restore(this); if (FocusEngine.state.value is State.Running || FocusEngine.state.value is State.Break) showOngoing() else stop() }
             // "Give up" in the notification asks first, as the button in the app does: it's easy to hit by accident.
@@ -104,8 +107,11 @@ class FocusService : Service() {
 
     /** While the notification asks "Give up?", until when (uptime); it goes back by itself. */
     private var askingUntil = 0L
+    /** It was "Stop" on a stopwatch that's asking: a yes stops it, and it still counts if 10 minutes have passed by then. */
+    private var askingStop = false
 
-    private fun askGiveUp() {
+    private fun askGiveUp(stopping: Boolean = false) {
+        askingStop = stopping
         askingUntil = android.os.SystemClock.elapsedRealtime() + ASK_MS
         showOngoing()
         scope.launch {
@@ -370,15 +376,15 @@ class FocusService : Service() {
             )
             else -> return
         }
-        fun action(rc: Int, name: String, round: Long? = null) = PendingIntent.getService(
-            this, rc, Intent(this, FocusService::class.java).setAction(name).apply { round?.let { putExtra(EXTRA_ROUND, it) } },
+        fun action(rc: Int, name: String, round: Long? = null, sure: Boolean = false) = PendingIntent.getService(
+            this, rc, Intent(this, FocusService::class.java).setAction(name).apply { round?.let { putExtra(EXTRA_ROUND, it) }; if (sure) putExtra(EXTRA_SURE, true) },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val running = FocusEngine.state.value as? State.Running
         val asking = running != null && android.os.SystemClock.elapsedRealtime() < askingUntil
         val n = NotificationCompat.Builder(this, CH_SESSION)
             .setSmallIcon(R.drawable.ic_stat_bloom)
-            .setContentTitle(if (asking) "Give up?" else title)
+            .setContentTitle(if (asking) (if (askingStop) "Stop before ${Rules.MIN_MINUTES} minutes?" else "Give up?") else title)
             .setContentText(if (asking) "Your ${PlantCatalog.byId(running.plantId).name} will wilt." else text)
             .setWhen(System.currentTimeMillis() + (endAt - now()))
             .setShowWhen(true)
@@ -390,7 +396,8 @@ class FocusService : Service() {
             .setContentIntent(openApp())
             .apply {
                 if (asking) {
-                    addAction(0, "Yes, give up", action(6, ACTION_GIVE_UP, running.startAt))
+                    if (askingStop) addAction(0, "Yes, stop", action(9, ACTION_STOP, sure = true))
+                    else addAction(0, "Yes, give up", action(6, ACTION_GIVE_UP, running.startAt))
                     addAction(0, "Keep going", action(7, ACTION_KEEP_GOING))
                 } else if (running != null) addAction(0, "Give up", action(8, ACTION_ASK_GIVE_UP))
                 else addAction(0, "End cycle", action(1, ACTION_GIVE_UP))
@@ -464,6 +471,8 @@ class FocusService : Service() {
         private const val ACTION_ASK_GIVE_UP = "batbloom.ASK_GIVE_UP"
         private const val ACTION_KEEP_GOING = "batbloom.KEEP_GOING"
         private const val EXTRA_ROUND = "round"
+        /** The question was already asked and answered. */
+        const val EXTRA_SURE = "sure"
         private const val ASK_MS = 10_000L
         const val ACTION_STOP = "batbloom.STOP"
         const val ACTION_DND_OFF = "batbloom.DND_OFF"

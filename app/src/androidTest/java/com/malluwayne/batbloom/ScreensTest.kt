@@ -85,6 +85,38 @@ class ScreensTest {
         rule.onNodeWithText("Score").assertIsDisplayed()
     }
 
+    /** Too early, Stop on a stopwatch wilts the plant: it asks first, on the screen and in the notification. */
+    @Test fun stoppingAStopwatchTooEarlyAsksFirst() {
+        val engine = com.malluwayne.batbloom.focus.FocusEngine
+        val ctx = BatbloomApp.instance
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        fun note(title: String) = nm.activeNotifications.map { it.notification }.firstOrNull { title in "${it.extras.getCharSequence("android.title")}" }
+        fun tap(title: String, button: String) {
+            rule.waitUntil(10_000) { note(title)?.actions?.any { it.title == button } == true }
+            note(title)!!.actions.first { it.title == button }.actionIntent.send()
+        }
+        fun running() = engine.state.value is com.malluwayne.batbloom.focus.FocusEngine.State.Running
+        rule.runOnUiThread { engine.start(ctx, com.malluwayne.batbloom.focus.FocusEngine.Request(25, "Study", null, "moonflower", stopwatch = true)); Nav.tab.value = 0 }
+        rule.waitUntil(10_000) { (engine.state.value as? com.malluwayne.batbloom.focus.FocusEngine.State.Running)?.let { it.sessionId >= 0 } == true }
+        try {
+            // On the screen: asked, and Keep going keeps it.
+            rule.onNodeWithText("Stop (needs 10 min)").performClick()
+            rule.onNodeWithText("Stop before 10 minutes?").assertIsDisplayed()
+            rule.onNodeWithText("Keep going").performClick()
+            org.junit.Assert.assertTrue(running())
+            // In the notification: the same.
+            tap("Growing your", "Stop"); tap("Stop before 10 minutes?", "Keep going")
+            rule.waitUntil(10_000) { note("Growing your") != null }
+            org.junit.Assert.assertTrue(running())
+            tap("Growing your", "Stop"); tap("Stop before 10 minutes?", "Yes, stop")
+            rule.waitUntil(10_000) { !running() }
+        } finally {
+            if (engine.isActive) engine.giveUp(ctx)
+            rule.waitUntil(10_000) { !engine.isActive }
+            rule.runOnUiThread { engine.dismiss() }
+        }
+    }
+
     /** Every line of Settings opens its page, and Back returns to the list and then to Home. */
     @Test fun settingsPagesOpenAndClose() {
         tab("Home"); rule.onNodeWithContentDescription("Settings").performClick(); rule.waitForIdle()

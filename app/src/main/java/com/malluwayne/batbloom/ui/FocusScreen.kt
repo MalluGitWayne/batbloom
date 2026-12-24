@@ -357,6 +357,7 @@ private fun RunningView(s: State.Running) {
     val sw = s.request.stopwatch
     val progress = if (sw) Rules.stopwatchGrowth(now - s.startAt) else Rules.progress(s.startAt, s.endAt, now)
     var confirm by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(false) }
     var clockMode by remember { mutableStateOf(false) }
     if (clockMode) ClockMode(s, onExit = { clockMode = false })
     // Started by mistake: in the first seconds it can be cancelled and leaves no wilted plant.
@@ -382,7 +383,7 @@ private fun RunningView(s: State.Running) {
         Spacer(Modifier.height(Space.xl))
         if (sw) {
             val enough = Rules.stopwatchCounts(now - s.startAt)
-            PrimaryButton(if (enough) "Stop and plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") { FocusEngine.stop(ctx) }
+            PrimaryButton(if (enough) "Stop and plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") { if (enough) FocusEngine.stop(ctx) else confirmStop = true }
             Spacer(Modifier.height(Space.s))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
@@ -398,6 +399,13 @@ private fun RunningView(s: State.Running) {
         dismissButton = { TextButton({ confirm = false }) { Text("Keep going") } },
         title = { Text("Give up?") },
         text = { Text("Your ${PlantCatalog.byId(s.plantId).name} will wilt.") },
+    )
+    if (confirmStop) AlertDialog(
+        onDismissRequest = { confirmStop = false },
+        confirmButton = { TextButton({ confirmStop = false; FocusEngine.stop(ctx) }) { Text("Stop", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ confirmStop = false }) { Text("Keep going") } },
+        title = { Text("Stop before ${Rules.MIN_MINUTES} minutes?") },
+        text = { Text("A stopwatch session needs at least ${Rules.MIN_MINUTES} minutes. Your ${PlantCatalog.byId(s.plantId).name} will wilt.") },
     )
 }
 

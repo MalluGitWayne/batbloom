@@ -91,10 +91,10 @@ object FocusEngine {
         context.startService(Intent(context, FocusService::class.java).setAction(FocusService.ACTION_GIVE_UP))
     }
 
-    /** Ends a stopwatch session (it counts if it ran at least 10 minutes). */
+    /** Ends a stopwatch session (it counts if it ran at least 10 minutes; the screen asks first if it hasn't). */
     fun stop(context: Context) {
         if (state.value !is State.Running) return
-        context.startService(Intent(context, FocusService::class.java).setAction(FocusService.ACTION_STOP))
+        context.startService(Intent(context, FocusService::class.java).setAction(FocusService.ACTION_STOP).putExtra(FocusService.EXTRA_SURE, true))
     }
 
     fun dismiss() {

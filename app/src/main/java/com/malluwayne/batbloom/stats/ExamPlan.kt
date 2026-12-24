@@ -14,7 +14,8 @@ data class MockTest(
     val percent: Int get() = pct(score, total)
 }
 
-private fun pct(s: Int, t: Int) = if (t <= 0) 0 else (s * 100 + t / 2) / t
+/** Rounded down, so a percentage never says a mark was reached when it wasn't: 149 of 300 is 49%, not a pass. */
+private fun pct(s: Int, t: Int) = if (t <= 0) 0 else (s * 100L / t).toInt()
 
 /** Mock tests, daily MCQ counts, practice accuracy and study pace for the Exam tab. Pure, unit tested. */
 object ExamPlan {

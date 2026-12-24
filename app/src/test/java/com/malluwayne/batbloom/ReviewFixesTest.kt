@@ -122,6 +122,21 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun aMockTestOnlyPassesWhenTheScoreReachesTheMark() {
+        fun test(score: Int, total: Int = 300) = com.malluwayne.batbloom.stats.MockTest(start, "GT", score, total)
+        fun awards(score: Int) = com.malluwayne.batbloom.quit.Badges.earned(
+            start, noCourse, null, facts = com.malluwayne.batbloom.quit.FocusFacts(bestMock = test(score).percent),
+        ).filter { it.startsWith("mock") }
+        val pass = com.malluwayne.batbloom.stats.ExamPlan.PASS_PERCENT
+        assertEquals(49, test(149).percent); assertTrue(test(149).percent < pass)
+        assertEquals(50, test(150).percent); assertTrue(test(150).percent >= pass)
+        assertEquals(emptyList<String>(), awards(149)); assertEquals(listOf("mock_pass"), awards(150))
+        assertEquals(listOf("mock_pass"), awards(179)); assertEquals(setOf("mock_pass", "mock60"), awards(180).toSet())
+        // Never at or over a mark unless the score really is, for any total.
+        for (t in 1..200) for (s in 0..t) assertEquals(s * 2 >= t, test(s, t).percent >= 50)
+        assertEquals(100, test(300).percent); assertEquals(0, test(0, 0).percent)
+    }
+
     @Test fun oneTodayFollowsTheDateTheClockAndTheTimeZone() {
         val t = com.malluwayne.batbloom.Today
         fun at(s: String, zone: String) = java.time.Clock.fixed(java.time.Instant.parse(s), ZoneId.of(zone))

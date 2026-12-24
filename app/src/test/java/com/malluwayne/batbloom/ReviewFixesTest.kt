@@ -122,6 +122,21 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun aSecondBackupOnOneDayGetsItsOwnName() {
+        val b = com.malluwayne.batbloom.data.AutoBackup
+        val at = start.atTime(19, 5, 9)
+        assertEquals("batbloom-auto-2026-11-23.json", b.freeName(at, listOf("x")))
+        val second = b.freeName(at, listOf(b.fileName(start)))
+        assertEquals("batbloom-auto-2026-11-23-190509.json", second)
+        val third = b.freeName(at, listOf(b.fileName(start), second))
+        assertEquals("batbloom-auto-2026-11-23-190510.json", third)
+        // Newest first, by hand or automatic; one day's copies count as one of the days kept.
+        val byHand = "batbloom-backup-2026-11-22.json"
+        assertEquals(listOf(third, second, b.fileName(start), byHand), b.backups(listOf(byHand, b.fileName(start), third, second, "notes.json", "$third.tmp")))
+        val weeks = (0L..3L).map { b.fileName(start.minusWeeks(it)) }
+        assertEquals(listOf(second, b.fileName(start)), b.toDelete(weeks + second + third + byHand))
+    }
+
     private fun slot(h: Int, m: Int = 0, day: LocalDate = start) = 1L to "${day}T%02d:%02d".format(h, m)
 
     @Test fun logsSurviveATimeChange() {

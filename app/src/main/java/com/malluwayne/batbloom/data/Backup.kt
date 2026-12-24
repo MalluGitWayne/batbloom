@@ -54,6 +54,14 @@ object Backup {
         return BackupData(d.sessions(), d.unlocks(), d.allowed(), d.doses(), d.badges(), prefs, d.meds(), d.medLogs())
     }
 
+    /** How many things a backup holds: sessions, medications, doses, awards, test results… 0 for an app never used. */
+    fun size(b: BackupData): Int {
+        fun many(key: String) = (b.prefs[key] as? Set<*>)?.size ?: 0
+        val tests = (b.prefs["mock_tests"] as? String)?.let { com.malluwayne.batbloom.stats.ExamPlan.parseTests(it).size } ?: 0
+        val questions = if (((b.prefs["mcq_total"] as? Int) ?: 0) > 0) 1 else 0
+        return b.sessions.size + b.doses.size + b.meds.size + b.medLogs.size + b.badges.size + many("cravings") + many("slips") + tests + questions
+    }
+
     /**
      * Replaces all data with the backup's. Settings are written too; the app restarts to load them.
      * What was there before is kept in [undoFile]. If anything fails, everything stays as it was.

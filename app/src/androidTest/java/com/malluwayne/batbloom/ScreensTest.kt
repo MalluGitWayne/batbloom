@@ -104,6 +104,23 @@ class ScreensTest {
         }
     }
 
+    /** Android's install question can go away unanswered (Home, a call): the page must not stay on "Installing". */
+    @Test fun anUnansweredInstallCanBeTriedAgain() {
+        val update = com.malluwayne.batbloom.update.SelfUpdate
+        rule.runOnUiThread { Nav.tab.value = 4 }
+        rule.waitForIdle()
+        rule.onNodeWithText("Updates").performScrollTo().performClick(); rule.waitForIdle()
+        try {
+            rule.runOnUiThread { update.state = com.malluwayne.batbloom.update.SelfUpdate.State.Installing }
+            rule.waitForIdle()
+            rule.onNodeWithText("Try again").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Try again").assertDoesNotExist()
+            org.junit.Assert.assertEquals(com.malluwayne.batbloom.update.SelfUpdate.State.Idle, update.state)
+        } finally {
+            rule.runOnUiThread { update.state = com.malluwayne.batbloom.update.SelfUpdate.State.Idle }
+        }
+    }
+
     /** Data from a version that didn't save the dates: they're asked for, and stay empty with "Not now". */
     @Test fun missingDatesAreAskedFor() {
         val app = BatbloomApp.instance

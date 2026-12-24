@@ -71,7 +71,10 @@ fun UpdatesPage(modifier: Modifier, onBack: () -> Unit) {
                 Meter(if (state.total > 0) state.done.toFloat() / state.total else 0f, Accent)
                 CardLink({ SelfUpdate.cancel() }) { Text("Cancel") }
             }
-            state is SelfUpdate.State.Installing -> SectionCard("Installing") { Note("Android may ask you to confirm.") }
+            state is SelfUpdate.State.Installing -> SectionCard("Installing") {
+                Note("Android may ask you to confirm. If its question went away before you answered, try again.")
+                CardLink({ SelfUpdate.cancel() }) { Text("Try again") }
+            }
             r != null && Updates.isNewer(r.version, current) -> {
                 SectionCard("Batbloom ${r.version} is available") { if (r.notes.isNotBlank()) Note(r.notes.take(600)) }
                 if (!SelfUpdate.canInstall(ctx)) PrimaryButton("Allow installing updates") { SelfUpdate.openInstallPermission(ctx) }

@@ -122,6 +122,18 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun courseProgressCountsOnlyThisCourse() {
+        val s = DoseSchedule(start, mg = List(3) { 1.0 to 1.0 })
+        fun key(d: Long, part: String) = "${start.plusDays(d)}-$part"
+        val old = (1L..20L).map { key(-it, "AM") }.toSet() // logged before Day 1 was moved
+        val now = start.plusDays(1).atTime(12, 0).atZone(zone) // day 2, noon: three doses have come
+        assertEquals(0 to 3, s.progress(old, old, now))
+        val mine = setOf(key(0, "AM"), key(0, "PM"))
+        assertEquals(2 to 3, s.progress(old + mine, old + mine, now))
+        // This evening's taken early counts on both sides; a skipped one is due but not taken.
+        assertEquals(3 to 4, s.progress(mine + key(1, "PM"), mine + key(1, "PM") + key(1, "AM"), now))
+    }
+
     /** Someone who sleeps by day may take the "morning" dose at 9 PM and the "evening" one at 8 AM. */
     @Test fun courseDosesComeInTheOrderOfTheirTimes() {
         val s = DoseSchedule(start, mg = List(3) { 1.0 to 0.5 }, amTime = java.time.LocalTime.of(21, 0), pmTime = java.time.LocalTime.of(8, 0))

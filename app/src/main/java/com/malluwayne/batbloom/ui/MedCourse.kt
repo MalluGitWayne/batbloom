@@ -83,12 +83,9 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
                 "Today: " + schedule.slotsOn(today).joinToString(" · ") { "${Doses.formatMg(it.mg)} at ${tf.format(schedule.timeOf(it, zone))}" }.ifBlank { "no doses" },
                 color = Muted, fontSize = Type.small,
             )
-            val taken = doses.count { it.status == DoseStatus.TAKEN }
-            // Doses whose time has come, plus any logged early (so a dose taken early never shows more taken than due).
-            val now = java.time.ZonedDateTime.now(zone)
-            val logged = doses.map { it.key }.toSet()
-            val due = schedule.slotsFrom(schedule.start).takeWhile { !it.date.isAfter(today) }
-                .count { !schedule.timeOf(it, zone).isAfter(now) || it.key in logged }
+            val (taken, due) = schedule.progress(
+                doses.filter { it.status == DoseStatus.TAKEN }.map { it.key }.toSet(), doses.map { it.key }.toSet(), java.time.ZonedDateTime.now(zone),
+            )
             if (due > 0) Text("$taken of $due doses so far taken", color = Muted, fontSize = Type.small)
         }
 

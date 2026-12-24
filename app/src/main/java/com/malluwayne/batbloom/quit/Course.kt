@@ -58,6 +58,15 @@ data class DoseSchedule(
         return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(endDate) }.flatMap { slotsOn(it) }.toList()
     }
 
+    /**
+     * How the course is going: (taken, due). Due are its doses whose time has come, and any logged early; taken ones
+     * are counted among those, so doses logged before Day 1 (an earlier course) don't add up to more than there were.
+     */
+    fun progress(taken: Set<String>, logged: Set<String>, now: ZonedDateTime): Pair<Int, Int> {
+        val due = slotsFrom(start).takeWhile { !it.date.isAfter(now.toLocalDate()) }.filter { !timeOf(it, now.zone).isAfter(now) || it.key in logged }
+        return due.count { it.key in taken } to due.size
+    }
+
     /** The first dose strictly after [now]. */
     fun nextSlot(now: ZonedDateTime): DoseSlot? =
         slotsFrom(now.toLocalDate()).firstOrNull { timeOf(it, now.zone).isAfter(now) }

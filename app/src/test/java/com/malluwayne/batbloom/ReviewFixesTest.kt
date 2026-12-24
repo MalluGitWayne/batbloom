@@ -122,6 +122,24 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun missedDosesAreListedWithTheirDates() {
+        val d = LocalDate.of(2026, 12, 23)
+        fun dose(day: Long, h: Int, name: String) = com.malluwayne.batbloom.meds.MissedDoses.Dose(d.plusDays(day).atTime(h, 0), name)
+        val m = com.malluwayne.batbloom.meds.MissedDoses
+        val one = listOf(dose(0, 20, "Metformin"))
+        assertEquals("A dose passed without a reminder", m.title(one))
+        assertTrue(m.lines(one).single().startsWith("Metformin: Wed 23 Dec, 8:00"))
+        val many = (0L..9L).flatMap { listOf(dose(it, 8, "Metformin"), dose(it, 20, "Metformin")) } + dose(3, 9, "Aspirin")
+        assertEquals("21 doses passed without a reminder", m.title(many))
+        assertEquals("Metformin: 20 doses, Wed 23 Dec to Fri 1 Jan", m.lines(many)[0])
+        assertTrue(m.lines(many)[1].startsWith("Aspirin: Sat 26 Dec"))
+        assertEquals(listOf("", " · yesterday", " · Mon 21 Dec"), listOf(0L, 1L, 2L).map { m.dayNote(d.minusDays(it), d) })
+        // Every time from the first missed one up to now, in order, and none after.
+        val med = med("Daily", times = "08:00*1;20:00*1")
+        val times = MedSchedule.timesBetween(listOf(med), start.atTime(20, 0), start.plusDays(2).atTime(8, 0))
+        assertEquals(listOf(start.atTime(20, 0), start.plusDays(1).atTime(8, 0), start.plusDays(1).atTime(20, 0), start.plusDays(2).atTime(8, 0)), times)
+    }
+
     @Test fun theSharedListLeavesOutFinishedCourses() {
         val antibiotic = med("Daily").copy(name = "Amoxicillin", endDate = start.plusDays(6).toString())
         fun names(day: Long) = com.malluwayne.batbloom.ui.MedListPdf.rows(listOf(med("Daily"), antibiotic), noCourse, start.plusDays(day)).map { it.name }

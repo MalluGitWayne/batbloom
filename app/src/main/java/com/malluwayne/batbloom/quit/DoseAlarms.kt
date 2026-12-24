@@ -14,6 +14,7 @@ import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
 import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.DoseStatus
+import com.malluwayne.batbloom.meds.MissedDoses
 import com.malluwayne.batbloom.meds.ReminderLog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -70,30 +71,60 @@ object DoseAlarms {
     )
 
     /** (Re)schedules the alarm for the next dose; cancels it when reminders are off or the course is over. */
-    fun scheduleNext(context: Context) { Trouble.guard(context, Trouble.REMINDER) { setNext(context) } }
+    fun scheduleNext(context: Context) { app(context).appScope.launch { remindAndSetNext(context) } }
 
-    private fun setNext(context: Context) {
-        val prefs = app(context).prefs
+    /**
+     * Reminds about every dose that came due since the last look, then sets the alarm for the next one: right after an
+     * alarm, but also when the app opens, the phone starts or its clock changes (as for the medications).
+     */
+    suspend fun remindAndSetNext(context: Context, now: ZonedDateTime = ZonedDateTime.now()) = MissedDoses.lock.withLock {
+        Trouble.guard(context, Trouble.REMINDER) { remindOverdue(context, now) }
+        Trouble.guard(context, Trouble.REMINDER) { setNext(context, now) }
+        Unit
+    }
+
+    /** The latest dose, if it's still worth taking, gets its reminder; the others are listed in one note. */
+    private suspend fun remindOverdue(context: Context, now: ZonedDateTime) {
+        val a = app(context)
+        val s = a.prefs.schedule.value
+        val first = ReminderLog.course(context).awaited()?.let { slotFor(context, it) } ?: return
+        if (!a.prefs.reminders.value || s.timeOf(first, now.zone).isAfter(now)) return
+        val from = maxOf(first.date, now.toLocalDate().minusDays(MissedDoses.LOOK_BACK_DAYS))
+        val due = s.slotsFrom(from).dropWhile { from == first.date && it.key != first.key }.takeWhile { !s.timeOf(it, now.zone).isAfter(now) }
+            .filter { a.repo.doseStatus(it.key) == null }
+        val now1 = s.missedSlot(now, a.prefs.closeHours.value)
+        MissedDoses.tell(context, due.filter { it.key != now1?.key }.map { missed(it, s, now.zone) }, earlier = from != first.date)
+        due.firstOrNull { it.key == now1?.key && !isShowing(context, notifId(it.key)) }?.let { notifyDose(context, it) }
+    }
+
+    private fun missed(slot: DoseSlot, s: DoseSchedule, zone: ZoneId) =
+        MissedDoses.Dose(s.timeOf(slot, zone).toLocalDateTime(), "Varenicline ${Doses.formatMg(slot.mg)}")
+
+    /**
+     * An alarm for dose [slot] went off again: a follow-up or a snooze. If the clock has moved on so far that the advice
+     * is to skip it, it's noted as missed instead of asking you to take it.
+     */
+    suspend fun remindLater(context: Context, slot: DoseSlot) {
+        val a = app(context)
+        val s = a.prefs.schedule.value
+        if (!a.prefs.reminders.value || a.repo.doseStatus(slot.key) != null) return
         val now = ZonedDateTime.now()
+        if (s.tooLate(slot, now, a.prefs.closeHours.value)) {
+            cancelDoseNotification(context, slot.key)
+            MissedDoses.tell(context, listOf(missed(slot, s, now.zone)))
+        } else notifyDose(context, slot)
+    }
+
+    private fun setNext(context: Context, now: ZonedDateTime) {
+        val prefs = app(context).prefs
         val next = prefs.schedule.value.nextSlot(now)
         if (!prefs.reminders.value || next == null) {
             ExactAlarms.cancel(context, receiverIntent(context, ACTION_DUE, null, RC_NEXT))
-            // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
-            if (prefs.reminders.value && prefs.schedule.value.on) ReminderLog.course(context).set(null, 0) else ReminderLog.course(context).clear()
+            ReminderLog.course(context).clear()
             return
         }
-        val at = prefs.schedule.value.timeOf(next, now.zone).toInstant().toEpochMilli()
-        ReminderLog.course(context).set(next.key, at)
-        ExactAlarms.set(context, at, receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
-    }
-
-    /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth taking. */
-    suspend fun remindMissed(context: Context) {
-        scheduleNext(context)
-        val key = ReminderLog.course(context).takeMissed() ?: return
-        val a = app(context)
-        val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value)?.takeIf { it.key == key } ?: return
-        if (a.repo.doseStatus(key) == null && !isShowing(context, notifId(key))) notifyDose(context, slot)
+        ReminderLog.course(context).set(next.key)
+        ExactAlarms.set(context, prefs.schedule.value.timeOf(next, now.zone).toInstant().toEpochMilli(), receiverIntent(context, ACTION_DUE, next.key, RC_NEXT))
     }
 
     /** Switches the varenicline course on or off. Off, its reminders go too, also one that's showing. */
@@ -124,13 +155,13 @@ object DoseAlarms {
     }
 
     /**
-     * After a reboot or clock change: shows the reminder for a dose that came due while the phone was off (its alarm
-     * never fired), if it's still worth taking and not logged or already showing.
+     * After a reboot or clock change: reminds about what passed meanwhile, and shows again the latest reminder that a
+     * restart took away, if the dose is still worth taking and not logged or still showing.
      */
     suspend fun catchUp(context: Context) {
+        remindAndSetNext(context)
         val a = app(context)
         if (!a.prefs.reminders.value) return
-        ReminderLog.course(context).takeMissed() // covered here
         val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value) ?: return
         if (a.repo.doseStatus(slot.key) != null || isShowing(context, notifId(slot.key))) return
         notifyDose(context, slot)
@@ -154,7 +185,9 @@ object DoseAlarms {
         val rc = slot.key.hashCode()
         val n = NotificationCompat.Builder(context, CH_DOSES)
             .setSmallIcon(R.drawable.ic_stat_bloom)
-            .setContentTitle("Varenicline ${Doses.formatMg(slot.mg)}: ${slot.label.lowercase()} dose")
+            .setContentTitle("Varenicline ${Doses.formatMg(slot.mg)}: ${slot.label.lowercase()} dose" + MissedDoses.dayNote(slot.date))
+            .setSubText(MissedDoses.stamp(s.timeOf(slot, ZoneId.systemDefault()).toLocalDateTime()))
+            .addExtras(android.os.Bundle().apply { putLong(MissedDoses.EXTRA_DUE, s.timeOf(slot, ZoneId.systemDefault()).toInstant().toEpochMilli()) })
             .setContentText("Day ${slot.day} of ${s.courseDays} · ${Doses.formatTablets(tablets)} of ${Doses.formatMg(strength)}")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
@@ -323,9 +356,9 @@ class DoseReceiver : BroadcastReceiver() {
                 val slot = key?.let { DoseAlarms.slotFor(context, it) }
                 when (intent.action) {
                     DoseAlarms.ACTION_DUE -> {
-                        key?.let { ReminderLog.course(context).came(it) }
-                        Trouble.guard(context, Trouble.REMINDER) { if (slot != null && app.repo.doseStatus(slot.key) == null) DoseAlarms.notifyDose(context, slot) }
-                        DoseAlarms.scheduleNext(context)
+                        // The dose the next alarm was set for is reminded about below, with any other that came due by now.
+                        if (key != ReminderLog.course(context).awaited()) Trouble.guard(context, Trouble.REMINDER) { slot?.let { DoseAlarms.remindLater(context, it) } }
+                        DoseAlarms.remindAndSetNext(context)
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                         DoseAlarms.checkStock(context)
                         DoseAlarms.checkBadges(context)
@@ -353,15 +386,14 @@ class RescheduleReceiver : BroadcastReceiver() {
             )
         ) return
         DoseAlarms.ensureChannels(context)
-        DoseAlarms.scheduleNext(context)
         com.malluwayne.batbloom.meds.MedAlarms.ensureChannel(context)
         val pending = goAsync()
         (context.applicationContext as BatbloomApp).appScope.launch {
             try {
+                Trouble.guard(context, Trouble.REMINDER) { com.malluwayne.batbloom.meds.MissedDoses.clearFuture(context) }
                 // A dose that came due while the phone was off never had its alarm fire: remind about it now.
                 Trouble.guard(context, Trouble.REMINDER) { DoseAlarms.catchUp(context) }
                 Trouble.guard(context, Trouble.REMINDER) { com.malluwayne.batbloom.meds.MedAlarms.catchUp(context) }
-                com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(context)
             } finally { pending.finish() }
         }
         Trouble.guard(context, Trouble.OTHER_REMINDER) { com.malluwayne.batbloom.guard.Reminders.scheduleAll(context) }

@@ -145,6 +145,13 @@ object MedSchedule {
             .filter { !it.isAfter(now) && !now.isAfter(it.plusHours(hours)) }
             .distinct().sorted()
 
+    /** Every scheduled time from [first] up to [now], both included. */
+    fun timesBetween(meds: List<MedEntity>, first: LocalDateTime, now: LocalDateTime): List<LocalDateTime> =
+        generateSequence(first.toLocalDate()) { it.plusDays(1) }.takeWhile { !it.isAfter(now.toLocalDate()) }
+            .flatMap { d -> dosesOn(meds, d).map { it.at } }
+            .filter { !it.isBefore(first) && !it.isAfter(now) }
+            .distinct().sorted().toList()
+
     private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
 
     fun summary(m: MedEntity): String {

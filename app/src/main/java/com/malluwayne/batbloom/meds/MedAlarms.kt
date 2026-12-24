@@ -244,40 +244,48 @@ object MedAlarms {
         ExactAlarms.cancel(context, againPi(context, at))
     }
 
-    /** Sets the alarm for the next dose. If that fails you're told; whatever was being saved goes on. */
-    suspend fun scheduleNext(context: Context, after: LocalDateTime = LocalDateTime.now()) {
-        Trouble.guard(context, Trouble.REMINDER) { setNext(context, after) }
+    /**
+     * Reminds about every dose that came due since the last look, then sets the alarm for the next one: right after an
+     * alarm, but also when the app opens, the phone starts or its clock changes, so a lost alarm or a jump of the clock
+     * catches up at once. If something fails you're told; whatever was being saved goes on.
+     */
+    suspend fun scheduleNext(context: Context, now: LocalDateTime = LocalDateTime.now()) = MissedDoses.lock.withLock {
+        // Whatever happens to the doses that are due, the next must still be set.
+        Trouble.guard(context, Trouble.REMINDER) { remindOverdue(context, now) }
+        // From the same [now]: a dose that came due meanwhile is set with a time just past, and comes at once.
+        Trouble.guard(context, Trouble.REMINDER) { setNext(context, now) }
+        Unit
     }
 
-    private suspend fun setNext(context: Context, after: LocalDateTime) {
+    /** Doses up to 3 hours late get their reminder; older ones are listed in one note (see [MissedDoses]). */
+    private suspend fun remindOverdue(context: Context, now: LocalDateTime) {
+        val first = ReminderLog.meds(context).awaited()?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return
+        if (first.isAfter(now) || !on(context)) return
+        val from = maxOf(first, now.minusDays(MissedDoses.LOOK_BACK_DAYS))
+        val (old, recent) = MedSchedule.timesBetween(app(context).db.meds().allNow(), from, now).partition { now.isAfter(it.plusHours(REMIND_FOR_HOURS)) }
+        MissedDoses.tell(context, old.flatMap { at -> Meds.openAt(context, at).map { MissedDoses.Dose(at, it.med.name) } }, earlier = from != first)
+        recent.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
+    }
+
+    private suspend fun setNext(context: Context, now: LocalDateTime) {
         scheduleRoundup(context)
-        val meds = app(context).db.meds().allNow()
-        val next = MedSchedule.nextTime(meds, minOf(after, LocalDateTime.now()))
+        val next = MedSchedule.nextTime(app(context).db.meds().allNow(), now)
         if (next == null || !on(context)) {
             ExactAlarms.cancel(context, pi(context, ACTION_DUE, null, RC_NEXT))
-            // Switched off on purpose: nothing was missed. (With no dose to come, the last one may still have been.)
-            if (next == null) ReminderLog.meds(context).set(null, 0) else ReminderLog.meds(context).clear()
+            ReminderLog.meds(context).clear()
             return
         }
-        ReminderLog.meds(context).set(next.toString(), millis(next))
+        ReminderLog.meds(context).set(next.toString())
         ExactAlarms.set(context, millis(next), pi(context, ACTION_DUE, next.toString(), RC_NEXT))
     }
 
-    /** When the app is opened: shows the reminder whose alarm was lost (see [ReminderLog]), if it's still worth it. */
-    suspend fun remindMissed(context: Context, now: LocalDateTime = LocalDateTime.now()) {
-        scheduleNext(context)
-        val at = ReminderLog.meds(context).takeMissed()?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return
-        if (now.isAfter(at.plusHours(REMIND_FOR_HOURS)) || DoseAlarms.isShowing(context, notifId(at))) return
-        notifyDue(context, at, followUp = false)
-    }
-
     /**
-     * After a reboot or clock change: shows the reminder for dose times that passed while the phone was off (their
-     * alarm never fired), for up to 3 hours after each, unless they're logged or already showing.
+     * After a reboot or clock change: reminds about what passed meanwhile ([scheduleNext]), and shows again the reminders
+     * of the last 3 hours that a restart took away, unless they're logged or still showing.
      */
     suspend fun catchUp(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+        scheduleNext(context, now)
         if (!on(context)) return
-        ReminderLog.meds(context).takeMissed() // covered here
         val meds = app(context).db.meds().allNow()
         val times = MedSchedule.missedTimes(meds, now, REMIND_FOR_HOURS)
         times.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
@@ -289,6 +297,8 @@ object MedAlarms {
         val open = Meds.openAt(context, at)
         if (open.isEmpty()) return
         val time = DateTimeFormatter.ofPattern("h:mm a").format(at)
+        // A dose of another day says so: "Time for Metformin · yesterday".
+        val day = MissedDoses.dayNote(at.toLocalDate())
         val names = open.joinToString(", ") { it.med.name }
         val lines = open.joinToString("\n") { d ->
             // The very last dose of a course says so.
@@ -304,7 +314,9 @@ object MedAlarms {
         val rc = notifId(at)
         val n = NotificationCompat.Builder(context, CH_MEDS)
             .setSmallIcon(R.drawable.ic_stat_bloom)
-            .setContentTitle(if (followUp) "Reminder: $time medications" else if (open.size == 1) "Time for ${open[0].med.name}" else "Time for your $time medications")
+            .setContentTitle(if (followUp) "Reminder: $time medications$day" else if (open.size == 1) "Time for ${open[0].med.name}$day" else "Time for your $time medications$day")
+            .setSubText(MissedDoses.stamp(at))
+            .addExtras(android.os.Bundle().apply { putLong(MissedDoses.EXTRA_DUE, millis(at)) })
             .setContentText(if (open.size == 1) lines else names)
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -431,6 +443,8 @@ object MedAlarms {
         val n = NotificationCompat.Builder(context, CH_MEDS)
             .setSmallIcon(R.drawable.ic_stat_bloom)
             .setContentTitle("Not logged today")
+            .setSubText(DateTimeFormatter.ofPattern("EEE d MMM").format(java.time.LocalDate.now()))
+            .addExtras(android.os.Bundle().apply { putLong(MissedDoses.EXTRA_DUE, System.currentTimeMillis()) })
             .setContentText(names.joinToString(", ") + ". Tap to log or skip them.")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(openApp)
@@ -471,11 +485,9 @@ class MedReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     MedAlarms.ACTION_DUE -> {
-                        at?.let { ReminderLog.meds(context).came(it.toString()) }
-                        // Whatever happens to this one, the next must still be set.
-                        at?.let { Trouble.guard(context, Trouble.REMINDER) { MedAlarms.notifyDue(context, it, intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) } }
-                        // From this alarm's own time (not now), so a dose due while it was running late isn't skipped.
-                        MedAlarms.scheduleNext(context, if (intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) LocalDateTime.now() else at ?: LocalDateTime.now())
+                        if (intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) at?.let { Trouble.guard(context, Trouble.REMINDER) { MedAlarms.notifyDue(context, it, followUp = true) } }
+                        // Reminds about this dose and any other that came due by now, and sets the next.
+                        MedAlarms.scheduleNext(context)
                         // The widgets' "next dose" moves on with the clock.
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                     }

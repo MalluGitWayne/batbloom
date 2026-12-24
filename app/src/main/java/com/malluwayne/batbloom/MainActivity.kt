@@ -57,8 +57,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { Trouble.guard(applicationContext, null) { Updates.dailyCheck(applicationContext) } }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { Trouble.guard(applicationContext, Trouble.BACKUP) { com.malluwayne.batbloom.data.AutoBackup.runIfDue(applicationContext) } }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            Trouble.guard(applicationContext, Trouble.REMINDER) { com.malluwayne.batbloom.quit.DoseAlarms.remindMissed(applicationContext) }
-            Trouble.guard(applicationContext, Trouble.REMINDER) { com.malluwayne.batbloom.meds.MedAlarms.remindMissed(applicationContext) }
+            Trouble.guard(applicationContext, Trouble.REMINDER) { com.malluwayne.batbloom.quit.DoseAlarms.remindAndSetNext(applicationContext) }
+            Trouble.guard(applicationContext, Trouble.REMINDER) { com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(applicationContext) }
         }
         // Closed mid-session and reopened within a few minutes: the session carries on.
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {

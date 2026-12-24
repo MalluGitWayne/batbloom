@@ -215,6 +215,88 @@ class MedLoggingTest {
         assertTrue(ran)
     }
 
+    private fun note() = ctx.getSystemService(NotificationManager::class.java).activeNotifications
+        .firstOrNull { "without a reminder" in "${it.notification.extras.getCharSequence("android.title")}" }?.notification?.extras
+    private fun clearAll() { val nm = ctx.getSystemService(NotificationManager::class.java); nm.cancelAll(); waitUntil { nm.activeNotifications.isEmpty() } }
+
+    /** The clock jumped ten days, or the phone was off as long: one note with the dates, and nothing logged. */
+    @Test fun aJumpOfTheClockGivesOneNoteNotAPile() = runBlocking {
+        add(times = "00:00*1;08:00*1", stock = 50.0)
+        val log = com.malluwayne.batbloom.meds.ReminderLog.meds(ctx)
+        val now = today.plusDays(10).atTime(9, 0)
+        clearAll()
+        log.set(today.plusDays(1).atStartOfDay().toString()) // the alarm that was set before the jump
+        MedAlarms.scheduleNext(ctx, now)
+        waitUntil { note() != null && showing("Time for Test med") }
+        // Doses at 0:00 and 8:00 on nine whole days, and today's 0:00; today's 8:00 is still worth a reminder of its own.
+        assertEquals("19 doses passed without a reminder", note()!!.getString("android.title"))
+        val f = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")
+        val text = "${note()!!.getCharSequence("android.bigText")}"
+        assertTrue(text, "Test med: 19 doses, ${f.format(today.plusDays(1))} to ${f.format(now)}" in text)
+        assertEquals("one note and one reminder", 2, ctx.getSystemService(NotificationManager::class.java).activeNotifications.size)
+        assertTrue("the reminder says which day", showing("Time for Test med · ${f.format(now)}"))
+        assertEquals("nothing is logged", emptyList<Any>(), app.db.meds().slotLogs(today.toString(), today.plusDays(20).toString()).filter { it.medId == id })
+        assertEquals(50.0, med().stock, 0.0)
+        assertEquals("the next alarm is ahead", today.plusDays(11).atStartOfDay().toString(), log.awaited())
+        // Looked at again: nothing new.
+        clearAll()
+        MedAlarms.scheduleNext(ctx, now.plusMinutes(1)); Thread.sleep(400)
+        assertTrue(note() == null && !showing("Test med"))
+        // The clock is put right: what's shown about the days to come goes, and the next real dose is waited for.
+        MedAlarms.notifyDue(ctx, now.toLocalDate().atTime(8, 0), followUp = false)
+        waitUntil { showing("Test med") }
+        com.malluwayne.batbloom.meds.MissedDoses.clearFuture(ctx)
+        waitUntil { !showing("Test med") }
+        MedAlarms.scheduleNext(ctx)
+        assertTrue(LocalDateTime.parse(log.awaited()) <= LocalDateTime.now().plusDays(1))
+    }
+
+    /** An alarm that comes late (the phone was dozing) must not skip the dose that came due just after it. */
+    @Test fun aDoseDueWhileAnAlarmRanLateIsStillReminded() = runBlocking {
+        add(times = "08:00*1;08:01*1")
+        val log = com.malluwayne.batbloom.meds.ReminderLog.meds(ctx)
+        val day = today.plusDays(1)
+        clearAll()
+        log.set(day.atTime(8, 0).toString())
+        MedAlarms.scheduleNext(ctx, day.atTime(8, 1, 30))
+        waitUntil { ctx.getSystemService(NotificationManager::class.java).activeNotifications.size == 2 }
+        assertTrue(note() == null)
+        assertEquals(day.plusDays(1).atTime(8, 0).toString(), log.awaited())
+        // One missed last night, another now: the note adds up instead of replacing what it said.
+        clearAll()
+        log.set(day.atTime(8, 0).toString()); MedAlarms.scheduleNext(ctx, day.atTime(20, 0))
+        waitUntil { note()?.getString("android.title") == "2 doses passed without a reminder" }
+        log.set(day.plusDays(1).atTime(8, 0).toString()); MedAlarms.scheduleNext(ctx, day.plusDays(1).atTime(20, 0))
+        waitUntil { note()?.getString("android.title") == "4 doses passed without a reminder" }
+    }
+
+    /** The course too: only the latest dose, if it's still worth taking, asks to be taken. */
+    @Test fun aJumpOfTheClockDuringTheCourseGivesOneNote() = runBlocking {
+        val course = app.prefs.schedule.value
+        val log = com.malluwayne.batbloom.meds.ReminderLog.course(ctx)
+        val zone = java.time.ZoneId.systemDefault()
+        val s = com.malluwayne.batbloom.quit.DoseSchedule(LocalDate.now(), mg = List(3) { 1.0 to 1.0 })
+        try {
+            app.prefs.setSchedule(s)
+            clearAll()
+            log.set("${today.plusDays(1)}-AM")
+            DoseAlarms.remindAndSetNext(ctx, today.plusDays(5).atTime(9, 0).atZone(zone))
+            waitUntil { note() != null && showing("morning dose") }
+            assertEquals("8 doses passed without a reminder", note()!!.getString("android.title")) // four whole days
+            assertTrue(showing("Varenicline 1 mg: morning dose" + com.malluwayne.batbloom.meds.MissedDoses.dayNote(today.plusDays(5))))
+            assertEquals("${today.plusDays(5)}-PM", log.awaited())
+            // Too close to the next dose: it's only noted, never "take it now".
+            clearAll()
+            log.set("${today.plusDays(2)}-AM")
+            DoseAlarms.remindAndSetNext(ctx, today.plusDays(2).atTime(19, 0).atZone(zone))
+            waitUntil { note()?.getString("android.title") == "A dose passed without a reminder" }
+            assertTrue(!showing("morning dose"))
+            assertEquals(null, app.repo.doseStatus("${today.plusDays(2)}-AM"))
+        } finally {
+            app.prefs.setSchedule(course); log.clear(); DoseAlarms.remindAndSetNext(ctx)
+        }
+    }
+
     @Test fun noReminderAfterRemindersAreTurnedOff() = runBlocking {
         add()
         val was = app.prefs.reminders.value

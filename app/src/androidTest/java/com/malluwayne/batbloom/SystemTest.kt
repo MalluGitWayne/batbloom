@@ -50,28 +50,6 @@ class SystemTest {
     /** Android takes a moment to remove them. */
     private fun clear() { nm.cancelAll(); repeat(60) { if (nm.activeNotifications.isEmpty()) return; Thread.sleep(50) } }
 
-    @Test fun aLostAlarmIsNoticedOnce() {
-        val log = ReminderLog(SeparatePrefs(ctx), "t")
-        try {
-            log.set("08:00", 1_000, now = 0)
-            log.set("08:00", 1_000, now = 500) // set again before its time
-            assertNull(log.takeMissed())
-            log.set("20:00", 5_000, now = 2_000) // 8:00 never came
-            assertEquals("08:00", log.takeMissed())
-            assertNull(log.takeMissed())
-            log.came("20:00")
-            log.set("next", 9_000, now = 6_000) // 20:00 did
-            assertNull(log.takeMissed())
-            // The app is started by the alarm itself: the next one is set just before it's delivered.
-            log.set("later", 12_000, now = 10_000); log.came("next")
-            assertNull(log.takeMissed())
-            log.set("x", 1, now = 13_000); log.clear() // switched off
-            assertNull(log.takeMissed())
-        } finally {
-            SeparatePrefs(ctx).getSharedPreferences("reminder_log", Context.MODE_PRIVATE).edit().clear().commit()
-        }
-    }
-
     @Test fun openingTheAppRemindsAboutADoseWhoseAlarmWasLost() = runBlocking {
         val at = LocalDateTime.now().minusMinutes(20).truncatedTo(ChronoUnit.MINUTES)
         assumeTrue("just after midnight", at.toLocalDate() == LocalDate.now())
@@ -80,19 +58,19 @@ class SystemTest {
         val id = Meds.save(ctx, MedEntity(name = "Lost med", form = "Tablet", times = "${LocalTime.from(at)}*1", startDate = LocalDate.now().toString()))
         try {
             // Added after its time: opening the app says nothing.
-            MedAlarms.remindMissed(ctx)
+            MedAlarms.scheduleNext(ctx)
             assertFalse(showing("Lost med"))
             // Its alarm was set, then lost.
-            ReminderLog.meds(ctx).set(at.toString(), System.currentTimeMillis() - 20 * 60_000)
-            MedAlarms.remindMissed(ctx)
+            ReminderLog.meds(ctx).set(at.toString())
+            MedAlarms.scheduleNext(ctx)
             assertTrue(shows("Lost med"))
             clear()
-            MedAlarms.remindMissed(ctx)
+            MedAlarms.scheduleNext(ctx)
             assertFalse("only once", showing("Lost med"))
             // Logged meanwhile: nothing to say.
             Meds.mark(ctx, MedSchedule.dosesOn(listOf(app.db.meds().get(id)!!), LocalDate.now()).single(), DoseStatus.TAKEN)
-            ReminderLog.meds(ctx).set("x", 0); ReminderLog.meds(ctx).set(at.toString(), System.currentTimeMillis() - 20 * 60_000)
-            MedAlarms.remindMissed(ctx)
+            ReminderLog.meds(ctx).set(at.toString())
+            MedAlarms.scheduleNext(ctx)
             assertFalse(showing("Lost med"))
         } finally {
             Meds.delete(ctx, id); app.prefs.setReminders(was)

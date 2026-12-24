@@ -122,6 +122,13 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun theSharedListLeavesOutFinishedCourses() {
+        val antibiotic = med("Daily").copy(name = "Amoxicillin", endDate = start.plusDays(6).toString())
+        fun names(day: Long) = com.malluwayne.batbloom.ui.MedListPdf.rows(listOf(med("Daily"), antibiotic), noCourse, start.plusDays(day)).map { it.name }
+        assertEquals(listOf("Amoxicillin", "Test"), names(6)) // its last day
+        assertEquals(listOf("Test"), names(7))
+    }
+
     @Test fun courseProgressCountsOnlyThisCourse() {
         val s = DoseSchedule(start, mg = List(3) { 1.0 to 1.0 })
         fun key(d: Long, part: String) = "${start.plusDays(d)}-$part"

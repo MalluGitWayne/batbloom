@@ -211,8 +211,9 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
     val app = BatbloomApp.instance
     val prefs = app.prefs
     val zone = ZoneId.systemDefault()
-    val tag by prefs.tag.collectAsState()
-    val subject by prefs.subject.collectAsState()
+    // Starts as what you're focusing on now, but is its own choice: it must not change what the next session is for.
+    var tag by rememberSaveable { mutableStateOf(prefs.tag.value) }
+    var subject by rememberSaveable { mutableStateOf(prefs.subject.value) }
     val plant by prefs.selectedPlant.collectAsState()
     var minutes by remember { mutableIntStateOf(prefs.minutes.value.coerceIn(Rules.MIN_MINUTES, Rules.STOPWATCH_MAX_MINUTES)) }
     var yesterday by remember { mutableStateOf(false) }
@@ -250,6 +251,6 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
         }
         if (future) Text("That time hasn't come yet today.", color = MaterialTheme.colorScheme.error, fontSize = Type.small)
     }
-    if (pickWhat) FocusOnSheet { pickWhat = false }
+    if (pickWhat) FocusOnSheet(tag, subject, { tag = it }, { subject = it }) { pickWhat = false }
     if (pickTime) TimeDialog(time, { pickTime = false }) { time = it }
 }

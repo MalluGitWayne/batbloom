@@ -85,6 +85,25 @@ class ScreensTest {
         rule.onNodeWithText("Score").assertIsDisplayed()
     }
 
+    /** Choosing what a forgotten session was for must not change what the next one is for. */
+    @Test fun addingAPastSessionLeavesTheNextOneAlone() {
+        val p = BatbloomApp.instance.prefs
+        val was = p.tag.value
+        rule.runOnUiThread { p.setTag("Study"); Nav.garden.value = 0; Nav.tab.value = 1 }
+        rule.waitForIdle()
+        try {
+            rule.onNodeWithContentDescription("More").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Add a session").performClick(); rule.waitForIdle()
+            rule.onAllNodesWithText("Study").onLast().performClick(); rule.waitForIdle()
+            rule.onAllNodesWithText("Reading").onLast().performClick(); rule.waitForIdle()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("Focusing on").fetchSemanticsNodes().isEmpty() }
+            rule.onAllNodesWithText("Reading").onLast().assertIsDisplayed() // the form has it
+            org.junit.Assert.assertEquals("Study", p.tag.value)
+        } finally {
+            rule.runOnUiThread { p.setTag(was) }
+        }
+    }
+
     /** Too early, Stop on a stopwatch wilts the plant: it asks first, on the screen and in the notification. */
     @Test fun stoppingAStopwatchTooEarlyAsksFirst() {
         val engine = com.malluwayne.batbloom.focus.FocusEngine

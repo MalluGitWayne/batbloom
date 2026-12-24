@@ -52,7 +52,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     val history by remember(m.id) { app.db.meds().history(m.id, 500) }.collectAsState(emptyList())
     var stockDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }

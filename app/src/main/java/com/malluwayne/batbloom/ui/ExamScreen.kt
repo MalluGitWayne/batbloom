@@ -53,16 +53,16 @@ fun ExamScreen(modifier: Modifier) {
     val exam by prefs.examDate.collectAsState()
     val goal by prefs.dailyGoal.collectAsState()
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
-    val summary = remember(sessions, today) { Stats.compute(sessions, today, zone) }
+    val today = rememberToday()
+    val summary = remember(sessions, today, zone) { Stats.compute(sessions, today, zone) }
 
-    val subjects = remember(sessions, today) { Revision.subjects(sessions, today, zone) }
-    val studiedDays = remember(sessions) {
+    val subjects = remember(sessions, today, zone) { Revision.subjects(sessions, today, zone) }
+    val studiedDays = remember(sessions, zone) {
         sessions.filter { it.tag == Tags.FMGE && it.status == Status.DONE && it.subject != null }
             .groupBy({ it.subject!! }, { Stats.dayOf(it.startedAt, zone) }).mapValues { it.value.toSet() }
     }
-    val streak = remember(sessions, today) { Revision.streak(sessions, today, zone) }
-    val week = remember(sessions, today) {
+    val streak = remember(sessions, today, zone) { Revision.streak(sessions, today, zone) }
+    val week = remember(sessions, today, zone) {
         (6 downTo 0).map { today.minusDays(it.toLong()) }.map { d ->
             d to sessions.filter { it.tag == Tags.FMGE && it.status == Status.DONE && Stats.dayOf(it.startedAt, zone) == d }.sumOf { it.plannedMinutes }
         }
@@ -147,7 +147,7 @@ fun ExamScreen(modifier: Modifier) {
                     Text("$done of $mcqGoal", color = Muted)
                 }
                 Meter(done.toFloat() / mcqGoal.coerceAtLeast(1), Accent)
-                val timed = remember(sessions, today) {
+                val timed = remember(sessions, today, zone) {
                     sessions.filter { it.tag == Tags.FMGE && it.subject == Tags.MCQ && it.status == Status.DONE && Stats.dayOf(it.startedAt, zone) == today }.sumOf { it.plannedMinutes }
                 }
                 val days = ExamPlan.mcqStreak(mcq, today)

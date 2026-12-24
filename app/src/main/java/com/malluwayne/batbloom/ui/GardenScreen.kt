@@ -49,7 +49,6 @@ import com.malluwayne.batbloom.plants.PlantArt
 import com.malluwayne.batbloom.plants.PlantCatalog
 import com.malluwayne.batbloom.stats.Stats
 import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
@@ -60,9 +59,9 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
     val sessions by BatbloomApp.instance.repo.sessions.collectAsState(emptyList())
     var filter by rememberSaveable { mutableIntStateOf(0) }
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val shown = remember(sessions, filter, today) {
+    val shown = remember(sessions, filter, today, zone) {
         sessions.filter {
             val d = Stats.dayOf(it.startedAt, zone)
             when (filter) { 1 -> d == today; 2 -> !d.isBefore(weekStart); else -> true }
@@ -222,7 +221,7 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
     var pickWhat by remember { mutableStateOf(false) }
     val tf = remember { DateTimeFormatter.ofPattern("h:mm a") }
     val what = listOfNotNull(tag, subject.takeIf { tag == com.malluwayne.batbloom.data.Tags.FMGE }).joinToString(" \u00B7 ")
-    val end = LocalDate.now(zone).minusDays(if (yesterday) 1 else 0).atTime(time).atZone(zone).toInstant().toEpochMilli()
+    val end = rememberToday().minusDays(if (yesterday) 1 else 0).atTime(time).atZone(zone).toInstant().toEpochMilli()
     val future = end > System.currentTimeMillis()
 
     Sheet("Add a session", onClose, "Add $minutes min", onDone = {

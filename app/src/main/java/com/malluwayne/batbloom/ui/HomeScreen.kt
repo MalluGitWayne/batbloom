@@ -53,13 +53,13 @@ fun HomeScreen(modifier: Modifier) {
     val zone = ZoneId.systemDefault()
     val nowMs = rememberNow(30_000)
     val now = Instant.ofEpochMilli(nowMs).atZone(zone)
-    val today = now.toLocalDate()
+    val today = rememberToday()
     val sessions by app.repo.sessions.collectAsState(emptyList())
     val badges by app.repo.badges.collectAsState(emptyList())
     val medsOn by prefs.medsTab.collectAsState()
     val quitOn by prefs.quitTab.collectAsState()
     val examOn by prefs.examTab.collectAsState()
-    val stats = remember(sessions, today) { Stats.compute(sessions, today, zone) }
+    val stats = remember(sessions, today, zone) { Stats.compute(sessions, today, zone) }
     val tf = remember { DateTimeFormatter.ofPattern("h:mm a") }
 
     // Each part is a block; Settings > Home sets their order and which show.
@@ -67,12 +67,12 @@ fun HomeScreen(modifier: Modifier) {
         // The next dose
         if (medsOn) {
             val meds by remember { app.db.meds().all() }.collectAsState(emptyList())
-            val since = remember(today) { today.atStartOfDay(zone).toInstant().toEpochMilli() }
+            val since = remember(today, zone) { today.atStartOfDay(zone).toInstant().toEpochMilli() }
             val logs by remember(today) { app.db.meds().logsSince(since, today.toString()) }.collectAsState(emptyList())
             val schedule by prefs.schedule.collectAsState()
             val courseLogs by app.repo.doses.collectAsState(emptyList())
             data class Due(val name: String, val at: java.time.LocalDateTime, val done: Boolean)
-            val all = remember(meds, logs, schedule, courseLogs, today) {
+            val all = remember(meds, logs, schedule, courseLogs, today, zone) {
                 val logged = com.malluwayne.batbloom.meds.DoseLogs(logs)
                 val cKeys = courseLogs.map { it.key }.toSet()
                 MedSchedule.dosesOn(meds, today).map { Due(it.med.name, it.at, logged.of(it) != null) } +

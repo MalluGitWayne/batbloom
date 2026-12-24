@@ -54,10 +54,10 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
     val app = BatbloomApp.instance
     val ctx = LocalContext.current
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     // 90 days at a time; "Show older" reaches further back.
     var days by remember { mutableIntStateOf(90) }
-    val since = remember(days, today) { today.minusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli() }
+    val since = remember(days, today, zone) { today.minusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli() }
     val logs by remember(since) { app.db.meds().logsAfter(since) }.collectAsState(emptyList())
     val meds by remember { app.db.meds().all() }.collectAsState(emptyList())
     val course by app.repo.doses.collectAsState(emptyList())
@@ -77,7 +77,7 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
             contentPadding = PaddingValues(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             item {
-                val (taken, due) = remember(meds, schedule, all, filter, today) {
+                val (taken, due) = remember(meds, schedule, all, filter, today, zone) {
                     MedHistory.adherence(meds, schedule, all, today.minusDays(29), java.time.LocalDateTime.now(zone), zone, filter)
                 }
                 SubHeader(

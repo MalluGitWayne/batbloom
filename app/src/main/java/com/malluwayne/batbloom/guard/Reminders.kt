@@ -265,6 +265,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         Trouble.guard(context, Trouble.OTHER_REMINDER) { Reminders.scheduleAll(context) }
                     }
                     Reminders.ACTION_MIDNIGHT -> {
+                        com.malluwayne.batbloom.Today.refresh()
                         Reminders.scheduleMidnight(context)
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                     }

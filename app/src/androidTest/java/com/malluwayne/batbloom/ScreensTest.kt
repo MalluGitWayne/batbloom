@@ -85,6 +85,25 @@ class ScreensTest {
         rule.onNodeWithText("Score").assertIsDisplayed()
     }
 
+    /** Left open over midnight, every page moves on to the new day without being touched. */
+    @Test fun openPagesFollowTheDate() {
+        val p = BatbloomApp.instance.prefs
+        val was = p.examDate.value
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now()
+        fun set(days: Long) = rule.runOnUiThread { Today.refresh(java.time.Clock.fixed(today.plusDays(days).atTime(12, 0).atZone(zone).toInstant(), zone)) }
+        rule.runOnUiThread { p.setExamDate(today.plusDays(10)); Nav.tab.value = 5 }
+        rule.waitForIdle()
+        try {
+            rule.onNodeWithText("days to FMGE").assertExists(); rule.onNodeWithText("10").assertExists()
+            set(1); rule.waitForIdle()
+            rule.onNodeWithText("9").assertExists()
+            set(0); rule.waitForIdle(); rule.onNodeWithText("10").assertExists()
+        } finally {
+            rule.runOnUiThread { p.setExamDate(was); Today.refresh() }
+        }
+    }
+
     /** Choosing what a forgotten session was for must not change what the next one is for. */
     @Test fun addingAPastSessionLeavesTheNextOneAlone() {
         val p = BatbloomApp.instance.prefs

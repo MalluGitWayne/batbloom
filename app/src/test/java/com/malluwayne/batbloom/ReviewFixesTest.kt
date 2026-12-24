@@ -122,6 +122,20 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun oneTodayFollowsTheDateTheClockAndTheTimeZone() {
+        val t = com.malluwayne.batbloom.Today
+        fun at(s: String, zone: String) = java.time.Clock.fixed(java.time.Instant.parse(s), ZoneId.of(zone))
+        try {
+            t.refresh(at("2026-12-24T18:29:59Z", "Asia/Kolkata")); assertEquals(LocalDate.of(2026, 12, 24), t.day.value.date)
+            t.refresh(at("2026-12-24T18:30:00Z", "Asia/Kolkata")); assertEquals(LocalDate.of(2026, 12, 25), t.day.value.date) // midnight
+            t.refresh(at("2026-12-24T18:30:00Z", "Europe/London")); assertEquals(LocalDate.of(2026, 12, 24), t.day.value.date) // flown west
+            assertEquals(ZoneId.of("Europe/London"), t.day.value.zone)
+            t.refresh(at("2026-12-20T18:30:00Z", "Europe/London")); assertEquals(LocalDate.of(2026, 12, 20), t.day.value.date) // set back by hand
+        } finally {
+            t.refresh()
+        }
+    }
+
     @Test fun theFilePageIsFineFromBatbloomAndNotAsAnAppOfItsOwn() {
         val files = "com.google.android.documentsui"
         val share = "com.android.intentresolver"

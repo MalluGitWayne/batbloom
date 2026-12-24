@@ -70,6 +70,11 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !fromHistory) handle(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        Today.refresh()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

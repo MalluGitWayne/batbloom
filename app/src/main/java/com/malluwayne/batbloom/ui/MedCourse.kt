@@ -26,7 +26,6 @@ import com.malluwayne.batbloom.quit.DoseAlarms
 import com.malluwayne.batbloom.quit.DoseSchedule
 import com.malluwayne.batbloom.quit.Doses
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -41,7 +40,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
     val strength by prefs.tabletStrength.collectAsState()
     val doses by app.repo.doses.collectAsState(emptyList())
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     val day = schedule.dayNumber(today)
     val fmt = remember { DateTimeFormatter.ofPattern("EEE d MMM yyyy") }
     val tf = remember { DateTimeFormatter.ofPattern("h:mm a") }

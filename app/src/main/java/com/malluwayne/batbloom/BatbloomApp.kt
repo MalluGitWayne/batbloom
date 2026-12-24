@@ -21,6 +21,7 @@ class BatbloomApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Today.watch(this)
         com.malluwayne.batbloom.data.Backup.putBackIfCutOff(this) { AppDatabase.create(this).also { db = it } }
             ?.let { com.malluwayne.batbloom.ui.Notice.show(it) }
         prefs = Prefs(this) // before the database: whether its file exists tells an updated app from a new one

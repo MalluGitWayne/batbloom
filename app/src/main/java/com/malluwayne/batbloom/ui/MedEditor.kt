@@ -475,5 +475,6 @@ internal object MedDraft {
         return runCatching { com.malluwayne.batbloom.data.Backup.medFromJson(org.json.JSONObject(json)) to sp(c).getInt("step", 0) }.getOrNull()
     }
 
-    fun clear(c: android.content.Context) = sp(c).edit { clear() }
+    /** On disk at once: a restore clears it too, right before the app restarts. */
+    fun clear(c: android.content.Context) = sp(c).edit(commit = true) { clear() }
 }

@@ -196,6 +196,26 @@ class DataSafetyTest {
         }
     }
 
+    /** An open medication form from before a restore could be saved over a different medication of the backup. */
+    @Test fun aHalfEditedMedicationDoesNotSurviveARestore() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val db = memoryDb()
+        val draft = com.malluwayne.batbloom.ui.MedDraft
+        try {
+            fill(db)
+            val b = Backup.collect(c, db)
+            draft.save(c, med.copy(name = "Half typed"), 1)
+            // A restore that fails keeps it, with everything else.
+            assertTrue(runCatching { Backup.restore(c, db, b.copy(meds = listOf(med, med))) }.isFailure)
+            assertEquals("Half typed", draft.load(c)?.first?.name)
+            Backup.restore(c, db, other(b))
+            assertEquals(null, draft.load(c))
+            assertTrue("on disk", "Half typed" !in java.io.File(ctx.dataDir, "shared_prefs/test_med_draft.xml").let { if (it.exists()) it.readText() else "" })
+        } finally {
+            db.close(); draft.clear(c)
+        }
+    }
+
     /** The app restarts right after a restore: what was only on its way to the disk would be lost. */
     @Test fun aRestoreIsOnDiskBeforeTheAppRestarts() = runBlocking {
         val c = SeparatePrefs(ctx)

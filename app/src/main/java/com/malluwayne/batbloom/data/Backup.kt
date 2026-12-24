@@ -163,6 +163,9 @@ object Backup {
         }
         (b.prefs[DND_KEY] as? Boolean)?.let { com.malluwayne.batbloom.focus.Dnd.setEnabled(context, it) }
         com.malluwayne.batbloom.meds.StockShort.clear(context)
+        // A half-edited medication belongs to the data just replaced: saved later, it would overwrite whichever one
+        // now has its number. (Last, so a restore that fails keeps it.)
+        com.malluwayne.batbloom.ui.MedDraft.clear(context)
     }
 
     // --- JSON (pure, unit tested) ---

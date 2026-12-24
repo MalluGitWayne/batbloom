@@ -297,6 +297,22 @@ class MedLoggingTest {
         }
     }
 
+    /** The shared file holds every dose, also those from before the 90 days the page starts with. */
+    @Test fun sharingTheHistoryLeavesNothingOut() = runBlocking {
+        add(times = "08:00*1")
+        val days = listOf(1L, 89L, 91L, 400L)
+        days.forEach { d ->
+            val at = today.minusDays(d).atTime(8, 5).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            Meds.mark(ctx, MedDose(med(), today.minusDays(d), LocalTime.of(8, 0), 1.0), DoseStatus.TAKEN, at)
+        }
+        val mine = com.malluwayne.batbloom.ui.fullHistory(app, "Test med")
+        assertEquals(days.map { today.minusDays(it) }, mine.map { it.day })
+        assertTrue(com.malluwayne.batbloom.ui.fullHistory(app, null).containsAll(mine))
+        assertEquals(emptyList<Any>(), com.malluwayne.batbloom.ui.fullHistory(app, "Other"))
+        val csv = com.malluwayne.batbloom.meds.MedHistory.csv(mine)
+        days.forEach { assertTrue("${today.minusDays(it)}" in csv) }
+    }
+
     @Test fun noReminderAfterRemindersAreTurnedOff() = runBlocking {
         add()
         val was = app.prefs.reminders.value

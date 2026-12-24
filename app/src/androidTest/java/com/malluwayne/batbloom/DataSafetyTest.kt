@@ -15,6 +15,9 @@ import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.data.MedLogEntity
 import com.malluwayne.batbloom.data.Prefs
 import com.malluwayne.batbloom.data.SessionEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -112,6 +115,84 @@ class DataSafetyTest {
             assertEquals(mapOf("minutes" to 10, "old" to "x"), c.getSharedPreferences(Backup.PREFS_FILE, 0).all)
         } finally {
             from.close(); to.close()
+        }
+    }
+
+    private fun other(b: com.malluwayne.batbloom.data.BackupData) = b.copy(meds = listOf(med.copy(id = 50, name = "From the backup")), medLogs = emptyList(), prefs = mapOf("minutes" to 45))
+
+    /** Leaving the page used to cancel a restore after the data was replaced, and put only the old settings back. */
+    @Test fun aRestoreCancelledAtAnyMomentIsWholeOrNothing() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val db = memoryDb()
+        val sp = c.getSharedPreferences(Backup.PREFS_FILE, 0)
+        try {
+            fill(db)
+            sp.edit().clear().putInt("minutes", 10).commit()
+            val old = Backup.collect(c, db)
+            var done = 0
+            repeat(60) { i ->
+                val job = launch(Dispatchers.IO) { Backup.restore(c, db, other(old)) }
+                delay(i / 4L); job.cancel(); job.join()
+                val name = db.backup().meds().single().name
+                if (name == "Test") { // cancelled before it began
+                    assertEquals(10, sp.getInt("minutes", 0))
+                } else {
+                    done++
+                    assertEquals("From the backup" to 45, name to sp.getInt("minutes", 0))
+                    assertEquals("the undo copy", "Test", Backup.fromJson(Backup.undoFile(c).readText()).meds.single().name)
+                    Backup.restore(c, db, old)
+                }
+                assertTrue(!Backup.journal(c).exists())
+            }
+            assertTrue("never got going", done > 0)
+        } finally {
+            db.close(); sp.edit().clear().commit()
+        }
+    }
+
+    /** The app killed in the middle of a restore, at each of its steps: the next start takes it back. */
+    @Test fun aRestoreCutOffByTheAppClosingIsTakenBackAtTheNextStart() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val db = memoryDb()
+        val sp = c.getSharedPreferences(Backup.PREFS_FILE, 0)
+        try {
+            fill(db)
+            sp.edit().clear().putInt("minutes", 10).commit()
+            assertEquals(null, Backup.putBackIfCutOff(c) { db }) // nothing was cut off
+            val old = Backup.collect(c, db)
+            for (data in listOf(false, true)) for (settings in listOf(false, true)) {
+                Backup.journal(c).writeText(Backup.toJson(old))
+                if (data) { db.backup().run { putMeds(listOf(med.copy(id = 50, name = "From the backup"))) } }
+                if (settings) sp.edit().clear().putInt("minutes", 45).commit()
+                assertTrue(Backup.putBackIfCutOff(c) { db }!!.contains("as it was"))
+                assertEquals(old, Backup.collect(c, db))
+                assertTrue(!Backup.journal(c).exists())
+            }
+            // An unreadable one never keeps the app from opening.
+            Backup.journal(c).writeText("{")
+            assertTrue(Backup.putBackIfCutOff(c) { db } != null)
+            assertTrue(!Backup.journal(c).exists())
+            assertEquals(old, Backup.collect(c, db))
+        } finally {
+            db.close(); sp.edit().clear().commit(); Backup.undoFile(c).delete()
+        }
+    }
+
+    @Test fun aRestoreThatCannotKeepItsUndoCopyChangesNothing() = runBlocking {
+        val c = SeparatePrefs(ctx)
+        val db = memoryDb()
+        val sp = c.getSharedPreferences(Backup.PREFS_FILE, 0)
+        // A folder with something in it where the undo copy should go: the rename fails after everything was replaced.
+        Backup.undoFile(c).delete(); Backup.undoFile(c).mkdirs(); java.io.File(Backup.undoFile(c), "x").writeText("x")
+        try {
+            fill(db)
+            sp.edit().clear().putInt("minutes", 10).commit()
+            val old = Backup.collect(c, db)
+            assertTrue(runCatching { Backup.restore(c, db, other(old)) }.isFailure)
+            assertEquals(old, Backup.collect(c, db))
+        } finally {
+            Backup.undoFile(c).deleteRecursively()
+            db.close(); sp.edit().clear().commit()
         }
     }
 

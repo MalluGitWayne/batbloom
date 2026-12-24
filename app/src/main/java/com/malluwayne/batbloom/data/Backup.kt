@@ -6,6 +6,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.withTransaction
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,23 +66,55 @@ object Backup {
 
     /**
      * Replaces all data with the backup's. Settings are written too; the app restarts to load them.
-     * What was there before is kept in [undoFile]. If anything fails, everything stays as it was.
+     * What was there before is kept in [undoFile]. It finishes or changes nothing: once begun it can't be cancelled, a
+     * failure puts everything back at once, and if the app is closed meanwhile [putBackIfCutOff] does so at the next start.
      */
-    suspend fun restore(context: Context, db: AppDatabase, b: BackupData) {
+    suspend fun restore(context: Context, db: AppDatabase, b: BackupData) = withContext(NonCancellable) {
         checkSettings(context, b.prefs)
-        val keep = java.io.File(context.filesDir, "before-restore.tmp")
-        keep.writeText(toJson(collect(context, db)))
-        val sp = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-        val before = sp.all.toMap()
+        val before = collect(context, db)
+        val journal = journal(context)
+        writeWhole(journal, toJson(before))
+        var replaced = false
         try {
             replaceAll(context, db, b)
+            replaced = true
+            // The last step, and all or nothing: from here on the restore is done and the old data is its "undo".
+            if (!journal.renameTo(undoFile(context))) throw java.io.IOException("Couldn't keep the undo copy")
         } catch (e: Throwable) {
-            writeSettings(sp, before)
-            keep.delete()
+            // A failed database part has already undone itself; the settings are put back here. If this fails too, the
+            // journal is still there for the next start.
+            if (replaced) replaceAll(context, db, before) else writeSettings(context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE), before.prefs)
+            journal.delete()
             throw e
         }
-        keep.copyTo(undoFile(context), overwrite = true)
-        keep.delete()
+    }
+
+    /** Holds the data from before while a restore is under way; still there at a start means it was cut off. */
+    internal fun journal(context: Context) = java.io.File(context.filesDir, "restoring.json")
+
+    /** Written in full and on the disk, or not there at all. */
+    private fun writeWhole(file: java.io.File, text: String) {
+        val part = java.io.File(file.path + ".part")
+        java.io.FileOutputStream(part).use { it.write(text.toByteArray()); it.fd.sync() }
+        if (!part.renameTo(file)) { part.delete(); throw java.io.IOException("Couldn't write ${file.name}") }
+    }
+
+    /**
+     * At the start of the app, before its settings are read: a restore that was cut off (the phone went off, the app
+     * was stopped) is taken back completely. Returns what to tell, or null if there was none.
+     */
+    fun putBackIfCutOff(context: Context, db: () -> AppDatabase): String? {
+        val journal = journal(context)
+        if (!journal.exists()) return null
+        return try {
+            kotlinx.coroutines.runBlocking { replaceAll(context, db(), fromJson(journal.readText())) }
+            journal.delete()
+            "The restore was cut off. Your data is as it was before."
+        } catch (e: Exception) {
+            android.util.Log.e("Batbloom", "Couldn't take back an unfinished restore", e)
+            journal.renameTo(undoFile(context)) // not tried at every start: by hand instead
+            "A restore was cut off. Open Settings › Backup and tap Undo the last restore."
+        }
     }
 
     /** The data as it was before the last restore. Restoring it undoes that restore. */

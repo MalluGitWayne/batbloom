@@ -21,8 +21,10 @@ class BatbloomApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.malluwayne.batbloom.data.Backup.putBackIfCutOff(this) { AppDatabase.create(this).also { db = it } }
+            ?.let { com.malluwayne.batbloom.ui.Notice.show(it) }
         prefs = Prefs(this) // before the database: whether its file exists tells an updated app from a new one
-        db = AppDatabase.create(this)
+        if (!::db.isInitialized) db = AppDatabase.create(this)
         repo = Repository(db, appScope)
         // A fresh process cannot have a live session, so a row still RUNNING was cut off (phone restart, app killed).
         // Closed mid-session (phone restart, app killed): undo the session's Do Not Disturb.

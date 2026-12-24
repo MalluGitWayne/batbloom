@@ -27,6 +27,7 @@ import com.malluwayne.batbloom.guard.Reminders
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -55,6 +56,7 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
         busy = what; message = null
         scope.launch { try { block() } finally { busy = null } }
     }
+    var restoring by remember { mutableStateOf(false) }
     val undoAt = remember { Backup.undoFile(ctx).lastModified() }
     var pendingRestore by remember { mutableStateOf<com.malluwayne.batbloom.data.BackupData?>(null) }
 
@@ -168,6 +170,8 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
         (busy ?: message)?.let { Note(it, if (busy == null) MaterialTheme.colorScheme.error else Muted) }
     }
 
+    // Covers everything, Back included, until the app restarts.
+    if (restoring) AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text("Restoring…") }, text = { Text("Batbloom restarts in a moment.") })
     pendingRestore?.let { b ->
         AlertDialog(
             onDismissRequest = { pendingRestore = null; undoing = false; fromFolder = null },
@@ -183,6 +187,7 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton({
+                    if (busy != null || restoring) return@TextButton
                     pendingRestore = null; undoing = false; fromFolder = null
                     // The session in progress lives outside the database and would be written into the restored data
                     // under an id that may belong to another session there.
@@ -190,11 +195,16 @@ fun BackupPage(modifier: Modifier, onBack: () -> Unit) {
                         message = "A focus session is running. Finish or give it up first, then restore."
                         return@TextButton
                     }
-                    work("Restoring…") {
-                        // A file that can't be loaded leaves the data as it was (the database part is one transaction).
-                        runCatching { withContext(Dispatchers.IO) { Backup.restore(ctx, app.db, b) } }
-                            .onSuccess { restartApp(ctx) }
-                            .onFailure { message = (it as? Backup.BadBackup)?.message ?: "This backup couldn't be restored. Nothing was changed." }
+                    // Not tied to this page: leaving it must not stop a restore halfway, or skip the restart after it.
+                    restoring = true; message = null
+                    app.appScope.launch {
+                        runCatching { Backup.restore(app, app.db, b) }
+                            .onSuccess { restartApp(app) }
+                            .onFailure {
+                                val said = (it as? Backup.BadBackup)?.message ?: "This backup couldn't be restored. Nothing was changed."
+                                if (scope.isActive) message = said else Notice.show(said)
+                                restoring = false
+                            }
                     }
                 }) { Text("Replace and restart") }
             },

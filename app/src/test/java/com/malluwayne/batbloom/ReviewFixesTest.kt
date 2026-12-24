@@ -137,6 +137,22 @@ class ReviewFixesTest {
         assertEquals(listOf(second, b.fileName(start)), b.toDelete(weeks + second + third + byHand))
     }
 
+    @Test fun aClockThatWasWrongDoesNotStopBackupsOrUpdateChecks() {
+        val b = com.malluwayne.batbloom.data.AutoBackup
+        val u = com.malluwayne.batbloom.update.Updates
+        val now = start.atStartOfDay(zone).toInstant().toEpochMilli()
+        val hour = 3600_000L
+        val nextYear = now + 365 * 24 * hour
+        assertTrue(b.isDue(true, true, nextYear, now)); assertTrue(b.shouldTell(nextYear, now)); assertTrue(u.checkDue(nextYear, now))
+        assertFalse(b.isDue(true, true, now + 60_000, now)) // the clock corrected by a minute: nothing special
+        assertFalse(b.isDue(true, true, now - hour, now)); assertFalse(u.checkDue(now - hour, now)); assertTrue(u.checkDue(now - 25 * hour, now))
+        // Files from the wrong year neither push the real ones out nor go themselves.
+        val real = (0L..3L).map { b.fileName(start.minusWeeks(it)) }
+        val wrong = (1L..4L).map { b.fileName(start.plusYears(1).plusWeeks(it)) }
+        assertEquals(emptyList<String>(), b.toDelete(real + wrong, today = start))
+        assertEquals(listOf(b.fileName(start.minusWeeks(4))), b.toDelete(real + wrong + b.fileName(start.minusWeeks(4)), today = start))
+    }
+
     private fun slot(h: Int, m: Int = 0, day: LocalDate = start) = 1L to "${day}T%02d:%02d".format(h, m)
 
     @Test fun logsSurviveATimeChange() {

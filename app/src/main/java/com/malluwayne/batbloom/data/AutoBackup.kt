@@ -54,16 +54,24 @@ object AutoBackup {
      */
     const val SLACK_MS = 12 * 3600_000L
 
+    /**
+     * Whether [everyMs] has passed since [thenMs]. A time still to come was saved while the phone's clock was wrong:
+     * waiting for it could take years, so it counts as passed.
+     */
+    fun passed(thenMs: Long, nowMs: Long, everyMs: Long) = thenMs <= 0 || thenMs > nowMs + SLACK_MS || nowMs - thenMs >= everyMs
+
     /** A backup is due when it's on, a folder is set, and the last one is about a week old (or there is none). */
     fun isDue(enabled: Boolean, hasFolder: Boolean, lastMs: Long, nowMs: Long) =
-        enabled && hasFolder && (lastMs <= 0 || nowMs - lastMs >= WEEK_MS - SLACK_MS)
+        enabled && hasFolder && passed(lastMs, nowMs, WEEK_MS - SLACK_MS)
 
     /**
      * Which of the auto-backup files in the folder can go so the newest one of each of the last [keep] days remains.
-     * (One that holds more than the newest backup stays all the same: see [write].)
+     * (One that holds more than the newest backup stays all the same: see [write].) Files dated after [today], made
+     * while the phone's clock was wrong, don't take the place of real ones; they stay until their day has come.
      */
-    fun toDelete(names: List<String>, keep: Int = KEEP): List<String> {
-        val days = backups(names).filter { it.startsWith(PREFIX) }.groupBy { it.removePrefix(PREFIX).take(10) }.values
+    fun toDelete(names: List<String>, today: LocalDate = LocalDate.now(), keep: Int = KEEP): List<String> {
+        val days = backups(names).filter { it.startsWith(PREFIX) }.groupBy { it.removePrefix(PREFIX).take(10) }
+            .filterKeys { it <= today.toString() }.values
         return days.flatMapIndexed { i, files -> if (i < keep) files.drop(1) else files }
     }
 
@@ -71,7 +79,7 @@ object AutoBackup {
     fun leftovers(names: Collection<String>): List<String> = names.filter { it.startsWith(PREFIX) && ".json.tmp" in it }
 
     /** Tell about a failing automatic backup: once, then again each week it still fails (it's tried every day). */
-    fun shouldTell(toldMs: Long, nowMs: Long) = toldMs <= 0 || nowMs - toldMs >= WEEK_MS - SLACK_MS
+    fun shouldTell(toldMs: Long, nowMs: Long) = passed(toldMs, nowMs, WEEK_MS - SLACK_MS)
 
     enum class Outcome {
         Saved, Failed,

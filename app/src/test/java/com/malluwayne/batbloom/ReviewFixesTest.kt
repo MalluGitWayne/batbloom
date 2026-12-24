@@ -122,6 +122,26 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    /** Someone who sleeps by day may take the "morning" dose at 9 PM and the "evening" one at 8 AM. */
+    @Test fun courseDosesComeInTheOrderOfTheirTimes() {
+        val s = DoseSchedule(start, mg = List(3) { 1.0 to 0.5 }, amTime = java.time.LocalTime.of(21, 0), pmTime = java.time.LocalTime.of(8, 0))
+        fun at(h: Int, m: Int = 0) = start.plusDays(10).atTime(h, m).atZone(zone)
+        val pm = "${start.plusDays(10)}-PM"; val am = "${start.plusDays(10)}-AM"
+        assertEquals(listOf(pm, am), s.slotsOn(start.plusDays(10)).map { it.key })
+        assertEquals("the 8 AM one is reminded about", pm, s.nextSlot(at(7))!!.key)
+        assertEquals(am, s.nextSlot(at(8))!!.key)
+        assertEquals("not offered at 11 PM", listOf(true, false), s.slotsOn(start.plusDays(10)).map { s.tooLate(it, at(23), 4) })
+        assertEquals(pm, s.missedSlot(at(9), 4)!!.key); assertEquals(am, s.missedSlot(at(22), 4)!!.key)
+        // Every dose of the course gets its turn, each after the one before.
+        var now = start.atStartOfDay(zone).minusMinutes(1)
+        var n = 0
+        while (true) { val next = s.nextSlot(now) ?: break; assertTrue(s.timeOf(next, zone).isAfter(now)); now = s.timeOf(next, zone); n++ }
+        assertEquals(84 * 2, n)
+        // One 0.5 mg tablet: today's first dose (called evening) is covered, the second isn't.
+        val stock = com.malluwayne.batbloom.quit.Doses.stock(s, 1.0, 0.5, start.plusDays(10))
+        assertTrue(com.malluwayne.batbloom.quit.Doses.coveredText(stock)!!.startsWith("the evening of"))
+    }
+
     @Test fun aMockTestOnlyPassesWhenTheScoreReachesTheMark() {
         fun test(score: Int, total: Int = 300) = com.malluwayne.batbloom.stats.MockTest(start, "GT", score, total)
         fun awards(score: Int) = com.malluwayne.batbloom.quit.Badges.earned(

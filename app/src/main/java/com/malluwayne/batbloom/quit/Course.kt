@@ -37,16 +37,19 @@ data class DoseSchedule(
         else -> mg[2]
     }
 
+    /** The day's doses in the order they're due: "Morning" can be set to a later time than "Evening". */
     fun slotsOn(date: LocalDate): List<DoseSlot> {
         val (am, pm) = dosesOnDay(dayNumber(date))
         return listOfNotNull(
             if (am > 0) DoseSlot(date, true, am, dayNumber(date)) else null,
             if (pm > 0) DoseSlot(date, false, pm, dayNumber(date)) else null,
-        )
+        ).sortedBy { timeOn(it) }
     }
 
+    private fun timeOn(slot: DoseSlot): LocalTime = if (slot.morning) amTime else pmTime
+
     fun timeOf(slot: DoseSlot, zone: ZoneId): ZonedDateTime =
-        slot.date.atTime(if (slot.morning) amTime else pmTime).atZone(zone)
+        slot.date.atTime(timeOn(slot)).atZone(zone)
 
     /** Every dose from [from] (inclusive) to the end of the course. */
     fun slotsFrom(from: LocalDate): List<DoseSlot> {
@@ -129,7 +132,11 @@ object Doses {
     fun missedAdvice(now: ZonedDateTime, next: ZonedDateTime?, closeHours: Int): Missed =
         if (next != null && Duration.between(now, next).toMinutes() <= closeHours * 60L) Missed.Skip else Missed.TakeNow
 
-    data class Stock(val coveredUntil: LocalDate?, val runsOutOn: LocalDate?, val daysLeft: Long?)
+    data class Stock(
+        val coveredUntil: LocalDate?, val runsOutOn: LocalDate?, val daysLeft: Long?,
+        /** Whether the last dose covered is the one called "Morning". */
+        val untilMorning: Boolean = true,
+    )
 
     /**
      * How long [tabletsLeft] lasts for the doses still to come from [today]. [runsOutOn] is the first day
@@ -138,25 +145,27 @@ object Doses {
     fun stock(schedule: DoseSchedule, tabletsLeft: Double, strength: Double, today: LocalDate, skipTodayKeys: Set<String> = emptySet()): Stock {
         var left = tabletsLeft
         var covered: LocalDate? = null
+        var morning = true
         for (s in schedule.slotsFrom(today)) {
             if (s.key in skipTodayKeys) continue
             val need = tablets(s.mg, strength)
             if (left + 1e-9 < need) {
-                return Stock(covered, s.date, ChronoUnit.DAYS.between(today, s.date))
+                return Stock(covered, s.date, ChronoUnit.DAYS.between(today, s.date), morning)
             }
             left -= need
             covered = s.date
+            morning = s.morning
         }
         return Stock(covered, null, null)
     }
 
     /**
-     * "Wed 2 Dec", or "the morning of Wed 2 Dec" when that day's evening dose is no longer covered; null when not
+     * "Wed 2 Dec", or "the morning of Wed 2 Dec" when that day's second dose is no longer covered; null when not
      * even today's next dose is.
      */
     fun coveredText(stock: Stock): String? = stock.coveredUntil?.let {
         val day = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM").format(it)
-        if (it == stock.runsOutOn) "the morning of $day" else day
+        if (it == stock.runsOutOn) "the ${if (stock.untilMorning) "morning" else "evening"} of $day" else day
     }
 
     /** Warn about 4 days before tablets run out. */

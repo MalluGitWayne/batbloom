@@ -79,12 +79,8 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             )
             if (day in 1..schedule.courseDays) Meter(day.toFloat() / schedule.courseDays, Accent)
             // Outside the course this is (0, 0): "no doses", not day 1's or the last day's doses.
-            val (am, pm) = schedule.dosesOnDay(day)
             Text(
-                "Today: " + listOfNotNull(
-                    if (am > 0) "${Doses.formatMg(am)} at ${tf.format(schedule.amTime)}" else null,
-                    if (pm > 0) "${Doses.formatMg(pm)} at ${tf.format(schedule.pmTime)}" else null,
-                ).joinToString(" · ").ifBlank { "no doses" },
+                "Today: " + schedule.slotsOn(today).joinToString(" · ") { "${Doses.formatMg(it.mg)} at ${tf.format(schedule.timeOf(it, zone))}" }.ifBlank { "no doses" },
                 color = Muted, fontSize = Type.small,
             )
             val taken = doses.count { it.status == DoseStatus.TAKEN }

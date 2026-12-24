@@ -52,6 +52,30 @@ class DataSafetyTest {
 
     private val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** The course times used before a change are kept in the settings, so they're in backups too. */
+    @Test fun earlierCourseTimesAreRemembered() {
+        val c = SeparatePrefs(ctx)
+        val sp = c.getSharedPreferences("batbloom", Context.MODE_PRIVATE)
+        try {
+            sp.edit().clear().commit()
+            val p = Prefs(c)
+            val today = java.time.LocalDate.now()
+            p.setCourseOn(true)
+            val was = p.schedule.value.amTime
+            p.setSchedule(p.schedule.value.copy(start = today.minusDays(5)))
+            assertEquals(0, p.schedule.value.pastTimes.size)
+            p.setSchedule(p.schedule.value.copy(amTime = was.plusHours(3)))
+            val again = Prefs(c).schedule.value
+            assertEquals(p.schedule.value, again)
+            assertEquals(was, again.timeFor(today.minusDays(1), true)); assertEquals(was.plusHours(3), again.timeFor(today, true))
+            // Damaged or from another version: the plan still opens.
+            sp.edit().putString("past_times", "x;2026-01-01,1;,,").commit()
+            assertEquals(emptyList<Any>(), Prefs(c).schedule.value.pastTimes)
+        } finally {
+            sp.edit().clear().commit()
+        }
+    }
+
     @Test fun updatingFromVersion2KeepsEverything() = runBlocking {
         val name = "migration-test.db"
         ctx.deleteDatabase(name)

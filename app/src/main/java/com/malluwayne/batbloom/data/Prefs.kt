@@ -246,11 +246,19 @@ class Prefs(context: Context) {
             amTime = LocalTime.ofSecondOfDay(sp.getInt("am_time", d.amTime.toSecondOfDay()).toLong()),
             pmTime = LocalTime.ofSecondOfDay(sp.getInt("pm_time", d.pmTime.toSecondOfDay()).toLong()),
             on = sp.getBoolean(COURSE_ON, false),
+            // "2026-12-24,28800,72000;…": until which day, and the two times in seconds of the day.
+            pastTimes = sp.getString("past_times", null).orEmpty().split(';').mapNotNull { p ->
+                runCatching {
+                    val (until, am, pm) = p.split(',')
+                    DoseSchedule.PastTimes(LocalDate.parse(until), LocalTime.ofSecondOfDay(am.toLong()), LocalTime.ofSecondOfDay(pm.toLong()))
+                }.getOrNull()
+            }.sortedBy { it.until },
         )
     }
     private val _schedule = MutableStateFlow(readSchedule())
     val schedule: StateFlow<DoseSchedule> = _schedule
-    fun setSchedule(s: DoseSchedule) {
+    fun setSchedule(new: DoseSchedule) {
+        val s = new.after(_schedule.value, LocalDate.now())
         sp.edit {
             putString("course_start", s.start.toString()).putInt("course_days", s.courseDays)
                 .putInt("p1_end", s.phase1End).putInt("p2_end", s.phase2End)
@@ -259,6 +267,7 @@ class Prefs(context: Context) {
                 .putFloat("mg3a", s.mg[2].first.toFloat()).putFloat("mg3p", s.mg[2].second.toFloat())
                 .putInt("am_time", s.amTime.toSecondOfDay()).putInt("pm_time", s.pmTime.toSecondOfDay())
                 .putBoolean(COURSE_ON, s.on)
+                .putString("past_times", s.pastTimes.joinToString(";") { "${it.until},${it.am.toSecondOfDay()},${it.pm.toSecondOfDay()}" })
         }
         _schedule.value = s
     }

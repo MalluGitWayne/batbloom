@@ -22,8 +22,25 @@ data class DoseSchedule(
     val amTime: LocalTime = LocalTime.of(8, 0),
     val pmTime: LocalTime = LocalTime.of(20, 0),
     val on: Boolean = true,
+    /** The times used before they were changed, so earlier doses keep theirs. Oldest first. */
+    val pastTimes: List<PastTimes> = emptyList(),
 ) {
     companion object { const val STANDARD_DAYS = 84 }
+
+    /** What [amTime] and [pmTime] were for the doses before the day [until]. */
+    data class PastTimes(val until: LocalDate, val am: LocalTime, val pm: LocalTime)
+
+    /** This plan replacing [old] on [today]: when the times changed, the days before keep the old ones. */
+    fun after(old: DoseSchedule, today: LocalDate): DoseSchedule = copy(
+        pastTimes = if ((amTime to pmTime) == (old.amTime to old.pmTime) || old.pastTimes.lastOrNull()?.until == today) old.pastTimes
+        else old.pastTimes.filter { it.until.isBefore(today) } + PastTimes(today, old.amTime, old.pmTime),
+    )
+
+    /** The time of [date]'s morning or evening dose. */
+    fun timeFor(date: LocalDate, morning: Boolean): LocalTime {
+        val past = pastTimes.firstOrNull { date.isBefore(it.until) } ?: return if (morning) amTime else pmTime
+        return if (morning) past.am else past.pm
+    }
 
     val endDate: LocalDate get() = start.plusDays(courseDays - 1L)
 
@@ -43,13 +60,11 @@ data class DoseSchedule(
         return listOfNotNull(
             if (am > 0) DoseSlot(date, true, am, dayNumber(date)) else null,
             if (pm > 0) DoseSlot(date, false, pm, dayNumber(date)) else null,
-        ).sortedBy { timeOn(it) }
+        ).sortedBy { timeFor(it.date, it.morning) }
     }
 
-    private fun timeOn(slot: DoseSlot): LocalTime = if (slot.morning) amTime else pmTime
-
     fun timeOf(slot: DoseSlot, zone: ZoneId): ZonedDateTime =
-        slot.date.atTime(timeOn(slot)).atZone(zone)
+        slot.date.atTime(timeFor(slot.date, slot.morning)).atZone(zone)
 
     /** Every dose from [from] (inclusive) to the end of the course. */
     fun slotsFrom(from: LocalDate): List<DoseSlot> {

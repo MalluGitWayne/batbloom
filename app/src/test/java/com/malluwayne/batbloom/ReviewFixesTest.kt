@@ -122,6 +122,30 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    /** Moving the morning dose from 8:00 to 11:00 must not turn doses already taken at 8:00 into early ones. */
+    @Test fun changingTheCourseTimesKeepsTheHistory() {
+        fun t(h: Int) = java.time.LocalTime.of(h, 0)
+        val s = DoseSchedule(start, mg = List(3) { 1.0 to 1.0 })
+        val changed = s.copy(amTime = t(11)).after(s, start.plusDays(3))
+        val doses = (0L..4L).map { d ->
+            val at = start.plusDays(d).atTime(if (d < 3) 8 else 11, 5).atZone(zone).toInstant().toEpochMilli()
+            com.malluwayne.batbloom.data.DoseLogEntity("${start.plusDays(d)}-AM", (d + 1).toInt(), 1.0, 1.0, DoseStatus.TAKEN, at)
+        }
+        val h = com.malluwayne.batbloom.meds.MedHistory
+        val entries = h.entries(emptyList(), emptyList(), doses, changed, zone)
+        assertEquals(List(5) { 5L }, entries.map { it.minutesLate })
+        assertEquals(listOf(11, 11, 8, 8, 8), entries.map { it.scheduled!!.hour })
+        assertEquals(5 to 9, h.adherence(emptyList(), changed, entries, start, start.plusDays(4).atTime(12, 0), zone))
+        // Again the same day: yesterday still keeps the time it had. Later: every period keeps its own.
+        val twice = changed.copy(amTime = t(10)).after(changed, start.plusDays(3))
+        assertEquals(listOf(8, 10), listOf(2L, 3L).map { twice.timeFor(start.plusDays(it), true).hour })
+        val later = twice.copy(pmTime = t(22)).after(twice, start.plusDays(6))
+        assertEquals(listOf(8, 10, 10), listOf(2L, 5L, 6L).map { later.timeFor(start.plusDays(it), true).hour })
+        assertEquals(listOf(20, 20, 22), listOf(2L, 5L, 6L).map { later.timeFor(start.plusDays(it), false).hour })
+        // Other changes leave the times alone.
+        assertEquals(later.pastTimes, DoseSchedule(start, courseDays = 70, amTime = t(10), pmTime = t(22)).after(later, start.plusDays(8)).pastTimes)
+    }
+
     @Test fun missedDosesAreListedWithTheirDates() {
         val d = LocalDate.of(2026, 12, 23)
         fun dose(day: Long, h: Int, name: String) = com.malluwayne.batbloom.meds.MissedDoses.Dose(d.plusDays(day).atTime(h, 0), name)

@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.SessionEntity
 import com.malluwayne.batbloom.focus.FocusEngine.State
 import com.malluwayne.batbloom.plants.PlantCatalog
@@ -56,7 +57,7 @@ class FocusService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannels(this)
-        FocusEngine.alarmTick = { scope.launch { tick() } }
+        FocusEngine.alarmTick = { scope.launch { Trouble.guard(this@FocusService, null) { tick() } } }
         scope.launch { app.repo.allowedApps.collect { userAllowed = it } }
     }
 
@@ -117,7 +118,7 @@ class FocusService : Service() {
         // A session the app was closed in, never picked up: it keeps its minutes before this one takes its place.
         LiveSessions.load(this)?.let { old ->
             LiveSessions.clear(this)
-            app.appScope.launch { LiveSessions.finish(app, old) }
+            app.appScope.launch { Trouble.guard(app, Trouble.SESSION) { LiveSessions.finish(app, old) } }
         }
         prepare()
         startRound(req, if (req.plan != null) 1 else null, blooms = 0)
@@ -133,7 +134,8 @@ class FocusService : Service() {
     private fun startLoop() {
         if (loop == null) loop = scope.launch {
             while (isActive) {
-                tick()
+                // One bad second (a phone maker's own usage-access error, say) must not stop the timer.
+                Trouble.guard(this@FocusService, null) { tick() }
                 delay(1_000)
             }
         }
@@ -192,7 +194,7 @@ class FocusService : Service() {
         scheduleAlarm(r.endAt)
         // In the app's scope, not the service's: giving up at once stops the service and cancels its scope, and the
         // row must still be written and then closed as given up (not left "running" and later offered as cut off).
-        app.appScope.launch(Dispatchers.Main.immediate) {
+        app.appScope.launch(Dispatchers.Main.immediate) { Trouble.guard(app, Trouble.SESSION) {
             val id = withContext(Dispatchers.IO) {
                 app.repo.startSession(
                     SessionEntity(
@@ -206,7 +208,7 @@ class FocusService : Service() {
             // Given up in the instant before its row was written (a round lasts at least 10 minutes).
             else withContext(Dispatchers.IO) { app.repo.finishSession(id, false, now(), "gave up") }
             BloomWidget.refresh(app)
-        }
+        } }
     }
 
     private var lastWidget = 0L
@@ -263,7 +265,7 @@ class FocusService : Service() {
         val endedAt = if (actualMinutes != null) now().coerceAtMost(r.endAt) else if (success) r.endAt else now()
         val blooms = r.blooms + if (success) 1 else 0
         if (r.sessionId >= 0) app.appScope.launch {
-            app.repo.finishSession(r.sessionId, success, endedAt, reason, actualMinutes)
+            Trouble.guard(app, Trouble.SESSION) { app.repo.finishSession(r.sessionId, success, endedAt, reason, actualMinutes) }
             BloomWidget.refresh(app)
         }
         val plan = r.request.plan
@@ -290,8 +292,10 @@ class FocusService : Service() {
         Dnd.restore(this)
         FocusEngine.state.value = State.Idle
         app.appScope.launch {
-            app.repo.finishSession(r.sessionId, false, now(), "gave up")
-            app.repo.removeWilted(r.sessionId)
+            Trouble.guard(app, Trouble.SESSION) {
+                app.repo.finishSession(r.sessionId, false, now(), "gave up")
+                app.repo.removeWilted(r.sessionId)
+            }
             BloomWidget.refresh(app)
         }
         stop()

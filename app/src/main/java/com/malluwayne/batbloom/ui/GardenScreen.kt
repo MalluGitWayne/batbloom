@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.Nav
 import com.malluwayne.batbloom.data.Status
 import com.malluwayne.batbloom.focus.Rules
@@ -80,7 +81,7 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
             onDismissRequest = { confirmClear = null },
             title = { Text("Clear wilted plants?") },
             text = { Text("Removes $n wilted plant${if (n == 1) "" else "s"} from your garden and stats. Your blooms stay.") },
-            confirmButton = { TextButton({ confirmClear = null; scope.launch { repo.clearWilted() } }) { Text("Clear") } },
+            confirmButton = { TextButton({ confirmClear = null; scope.launch { Trouble.guard(BatbloomApp.instance, Trouble.SESSION) { repo.clearWilted() } } }) { Text("Clear") } },
             dismissButton = { TextButton({ confirmClear = null }) { Text("Cancel") } },
         )
     }
@@ -89,7 +90,7 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
             onDismissRequest = { removeOne = null },
             title = { Text("Remove this wilted plant?") },
             text = { Text("It disappears from your garden and stats.") },
-            confirmButton = { TextButton({ removeOne = null; scope.launch { repo.removeWilted(id) } }) { Text("Remove") } },
+            confirmButton = { TextButton({ removeOne = null; scope.launch { Trouble.guard(BatbloomApp.instance, Trouble.SESSION) { repo.removeWilted(id) } } }) { Text("Remove") } },
             dismissButton = { TextButton({ removeOne = null }) { Text("Cancel") } },
         )
     }
@@ -111,7 +112,7 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
                     val id = s.id; val m = minutes
                     mistake = null
                     scope.launch {
-                        repo.countInterrupted(id, m)
+                        Trouble.guard(BatbloomApp.instance, Trouble.SESSION) { repo.countInterrupted(id, m) }
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(BatbloomApp.instance)
                         com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(BatbloomApp.instance)
                     }
@@ -228,7 +229,7 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
         if (!future) {
             val m = minutes; val t = tag; val sub = subject.takeIf { tag == com.malluwayne.batbloom.data.Tags.FMGE }; val p = plant
             app.appScope.launch {
-                app.repo.addPastSession(end, m, t, sub, p)
+                Trouble.guard(app, Trouble.SESSION) { app.repo.addPastSession(end, m, t, sub, p) } ?: return@launch
                 Notice.show("$m min added to your garden")
                 com.malluwayne.batbloom.widget.BloomWidget.refresh(app)
                 com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(app)

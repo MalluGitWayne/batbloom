@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.meds.Frequency
@@ -289,8 +290,8 @@ fun MedsScreen(modifier: Modifier) {
     askLog?.let { m ->
         LogAsNeededSheet(m, onClose = { askLog = null }) { qty ->
             app.appScope.launch {
-                val id = Meds.logAsNeeded(ctx, m, qty)
-                Notice.show("${m.name} logged, ${MedSchedule.qtyLabel(m, qty)}") { app.appScope.launch { Meds.undo(ctx, id) } }
+                val id = Trouble.guard(app, Trouble.DOSE) { Meds.logAsNeeded(app, m, qty) } ?: return@launch
+                Notice.show("${m.name} logged, ${MedSchedule.qtyLabel(m, qty)}") { app.appScope.launch { Trouble.guard(app, Trouble.DOSE) { Meds.undo(app, id) } } }
             }
         }
     }

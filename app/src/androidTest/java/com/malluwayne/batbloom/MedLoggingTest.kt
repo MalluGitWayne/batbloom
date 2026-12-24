@@ -191,6 +191,30 @@ class MedLoggingTest {
         }
     }
 
+    /** A dose that can't be saved: the app goes on, you're told, and the reminder stays for another try. */
+    @Test fun aDoseThatCannotBeSavedIsToldAbout() = runBlocking {
+        add()
+        MedAlarms.notifyDue(ctx, dose().at, followUp = false)
+        waitUntil { showing("Time for Test med") }
+        val sql = app.db.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER no_logs BEFORE INSERT ON med_log BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        try {
+            ctx.getSystemService(NotificationManager::class.java).activeNotifications
+                .first { "Time for Test med" in "${it.notification.extras.getCharSequence("android.title")}" }.notification.actions.first { it.title == "Taken" }.actionIntent.send()
+            waitUntil { showing("Something didn't work") }
+            assertTrue("the reminder went away", showing("Time for Test med"))
+            assertEquals("a dose marked as taken", 1, Meds.openAt(ctx, dose().at).size)
+            assertEquals(10.0, med().stock, 0.0)
+        } finally {
+            sql.execSQL("DROP TRIGGER no_logs")
+        }
+        // Background work nobody guards: logged, and the next piece of work still runs.
+        app.appScope.launch { error("test") }.join()
+        var ran = false
+        app.appScope.launch { ran = true }.join()
+        assertTrue(ran)
+    }
+
     @Test fun noReminderAfterRemindersAreTurnedOff() = runBlocking {
         add()
         val was = app.prefs.reminders.value

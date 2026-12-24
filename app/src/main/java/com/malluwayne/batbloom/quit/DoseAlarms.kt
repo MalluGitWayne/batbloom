@@ -12,6 +12,7 @@ import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.ExactAlarms
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.meds.ReminderLog
 import kotlinx.coroutines.launch
@@ -69,7 +70,9 @@ object DoseAlarms {
     )
 
     /** (Re)schedules the alarm for the next dose; cancels it when reminders are off or the course is over. */
-    fun scheduleNext(context: Context) {
+    fun scheduleNext(context: Context) { Trouble.guard(context, Trouble.REMINDER) { setNext(context) } }
+
+    private fun setNext(context: Context) {
         val prefs = app(context).prefs
         val now = ZonedDateTime.now()
         val next = prefs.schedule.value.nextSlot(now)
@@ -281,7 +284,8 @@ object DoseAlarms {
         badgeCheckWaiting = true
         badgeLock.withLock {
             badgeCheckWaiting = false
-            awardNow(context)
+            // An award missed now is given at the next check; the dose or session just saved must not fail over it.
+            Trouble.guard(context, null) { awardNow(context) }
         }
     }
 
@@ -320,18 +324,18 @@ class DoseReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     DoseAlarms.ACTION_DUE -> {
                         key?.let { ReminderLog.course(context).came(it) }
-                        if (slot != null && app.repo.doseStatus(slot.key) == null) DoseAlarms.notifyDose(context, slot)
+                        Trouble.guard(context, Trouble.REMINDER) { if (slot != null && app.repo.doseStatus(slot.key) == null) DoseAlarms.notifyDose(context, slot) }
                         DoseAlarms.scheduleNext(context)
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                         DoseAlarms.checkStock(context)
                         DoseAlarms.checkBadges(context)
                     }
-                    DoseAlarms.ACTION_TAKEN -> slot?.let { DoseAlarms.markOnce(context, it, DoseStatus.TAKEN) }
-                    DoseAlarms.ACTION_SKIP -> slot?.let { DoseAlarms.markOnce(context, it, DoseStatus.SKIPPED) }
-                    DoseAlarms.ACTION_UNDO -> slot?.let { DoseAlarms.undoMark(context, it, intent.getLongExtra(DoseAlarms.EXTRA_TIME, 0)) }
-                    DoseAlarms.ACTION_SNOOZE -> key?.let { DoseAlarms.snooze(context, it) }
+                    DoseAlarms.ACTION_TAKEN -> slot?.let { Trouble.guard(context, Trouble.DOSE) { DoseAlarms.markOnce(context, it, DoseStatus.TAKEN) } }
+                    DoseAlarms.ACTION_SKIP -> slot?.let { Trouble.guard(context, Trouble.DOSE) { DoseAlarms.markOnce(context, it, DoseStatus.SKIPPED) } }
+                    DoseAlarms.ACTION_UNDO -> slot?.let { Trouble.guard(context, Trouble.DOSE) { DoseAlarms.undoMark(context, it, intent.getLongExtra(DoseAlarms.EXTRA_TIME, 0)) } }
+                    DoseAlarms.ACTION_SNOOZE -> key?.let { Trouble.guard(context, Trouble.REMINDER) { DoseAlarms.snooze(context, it) } }
                     // Swiped away: not a "no", just "later".
-                    DoseAlarms.ACTION_DISMISSED -> slot?.let { if (app.repo.doseStatus(it.key) == null) DoseAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) }
+                    DoseAlarms.ACTION_DISMISSED -> slot?.let { Trouble.guard(context, Trouble.REMINDER) { if (app.repo.doseStatus(it.key) == null) DoseAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) } }
                 }
             } finally {
                 pending.finish()
@@ -355,12 +359,12 @@ class RescheduleReceiver : BroadcastReceiver() {
         (context.applicationContext as BatbloomApp).appScope.launch {
             try {
                 // A dose that came due while the phone was off never had its alarm fire: remind about it now.
-                DoseAlarms.catchUp(context)
-                com.malluwayne.batbloom.meds.MedAlarms.catchUp(context)
+                Trouble.guard(context, Trouble.REMINDER) { DoseAlarms.catchUp(context) }
+                Trouble.guard(context, Trouble.REMINDER) { com.malluwayne.batbloom.meds.MedAlarms.catchUp(context) }
                 com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(context)
             } finally { pending.finish() }
         }
-        com.malluwayne.batbloom.guard.Reminders.scheduleAll(context)
+        Trouble.guard(context, Trouble.OTHER_REMINDER) { com.malluwayne.batbloom.guard.Reminders.scheduleAll(context) }
         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
     }
 }

@@ -334,7 +334,7 @@ private fun AllowListDialog(allowed: Set<String>, onClose: () -> Unit) {
                     items(shown, key = { it.pkg }) { a ->
                         val on = a.pkg in allowed
                         Row(
-                            Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { scope.launch { repo.setAllowed(a.pkg, it) } }.heightIn(min = 56.dp),
+                            Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { scope.launch { com.malluwayne.batbloom.Trouble.guard(BatbloomApp.instance, null) { repo.setAllowed(a.pkg, it) } } }.heightIn(min = 56.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             a.icon?.let { Image(it, null, Modifier.size(36.dp)) }

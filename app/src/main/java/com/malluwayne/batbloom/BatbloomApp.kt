@@ -16,7 +16,7 @@ class BatbloomApp : Application() {
     lateinit var db: AppDatabase private set
     lateinit var repo: Repository private set
     lateinit var prefs: Prefs private set
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + Trouble.handler)
 
     override fun onCreate() {
         super.onCreate()
@@ -32,13 +32,13 @@ class BatbloomApp : Application() {
         // A session the app was closed in is kept on disk: settle it (keep its minutes, or leave it for the screen to
         // carry on), then clear out any other row still marked as running.
         if (FocusEngine.state.value is FocusEngine.State.Idle) repo.staleCheck = appScope.launch {
-            com.malluwayne.batbloom.focus.LiveSessions.settle(this@BatbloomApp, canResume = false)
+            Trouble.guard(this@BatbloomApp, Trouble.SESSION) { com.malluwayne.batbloom.focus.LiveSessions.settle(this@BatbloomApp, canResume = false) }
             BloomWidget.refresh(this@BatbloomApp)
         }
         DoseAlarms.ensureChannels(this)
         DoseAlarms.scheduleNext(this)
         com.malluwayne.batbloom.guard.Reminders.ensureChannels(this)
-        com.malluwayne.batbloom.guard.Reminders.scheduleAll(this)
+        Trouble.guard(this, Trouble.OTHER_REMINDER) { com.malluwayne.batbloom.guard.Reminders.scheduleAll(this) }
         appScope.launch { DoseAlarms.checkBadges(this@BatbloomApp) }
         Shortcuts.update(this)
         com.malluwayne.batbloom.meds.MedAlarms.ensureChannel(this)

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.stats.Revision
 import com.malluwayne.batbloom.stats.Stats
@@ -249,24 +250,27 @@ class ReminderReceiver : BroadcastReceiver() {
         app.appScope.launch {
             try {
                 when (intent.action) {
-                    Reminders.ACTION_FMGE -> { Reminders.notifyStudy(context); Reminders.scheduleAll(context) }
-                    Reminders.ACTION_BACKUP -> com.malluwayne.batbloom.data.AutoBackup.runIfDue(context)
+                    Reminders.ACTION_FMGE -> {
+                        Trouble.guard(context, Trouble.OTHER_REMINDER) { Reminders.notifyStudy(context) }
+                        Trouble.guard(context, Trouble.OTHER_REMINDER) { Reminders.scheduleAll(context) }
+                    }
+                    Reminders.ACTION_BACKUP -> Trouble.guard(context, Trouble.BACKUP) { com.malluwayne.batbloom.data.AutoBackup.runIfDue(context) }
                     Reminders.ACTION_WEEKLY -> {
                         // Marked first, so the alarm set below is next Sunday's even if posting fails.
                         val now = ZonedDateTime.now()
                         val sunday = now.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SUNDAY)).toLocalDate()
                             .let { if (now.toLocalDate() == it && now.hour < 19) it.minusWeeks(1) else it }
                         app.prefs.lastWeeklySummary = sunday.toString()
-                        Reminders.notifyWeekly(context)
-                        Reminders.scheduleAll(context)
+                        Trouble.guard(context, Trouble.OTHER_REMINDER) { Reminders.notifyWeekly(context) }
+                        Trouble.guard(context, Trouble.OTHER_REMINDER) { Reminders.scheduleAll(context) }
                     }
                     Reminders.ACTION_MIDNIGHT -> {
                         Reminders.scheduleMidnight(context)
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                     }
                     Reminders.ACTION_MILESTONE -> {
-                        Reminders.notifyMilestone(context)
-                        Reminders.scheduleMilestone(context)
+                        Trouble.guard(context, Trouble.OTHER_REMINDER) { Reminders.notifyMilestone(context) }
+                        Trouble.guard(context, Trouble.OTHER_REMINDER) { Reminders.scheduleMilestone(context) }
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                     }
                 }

@@ -13,6 +13,7 @@ import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.ExactAlarms
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.data.MedLogEntity
@@ -243,7 +244,12 @@ object MedAlarms {
         ExactAlarms.cancel(context, againPi(context, at))
     }
 
+    /** Sets the alarm for the next dose. If that fails you're told; whatever was being saved goes on. */
     suspend fun scheduleNext(context: Context, after: LocalDateTime = LocalDateTime.now()) {
+        Trouble.guard(context, Trouble.REMINDER) { setNext(context, after) }
+    }
+
+    private suspend fun setNext(context: Context, after: LocalDateTime) {
         scheduleRoundup(context)
         val meds = app(context).db.meds().allNow()
         val next = MedSchedule.nextTime(meds, minOf(after, LocalDateTime.now()))
@@ -466,22 +472,25 @@ class MedReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     MedAlarms.ACTION_DUE -> {
                         at?.let { ReminderLog.meds(context).came(it.toString()) }
-                        at?.let { MedAlarms.notifyDue(context, it, intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) }
+                        // Whatever happens to this one, the next must still be set.
+                        at?.let { Trouble.guard(context, Trouble.REMINDER) { MedAlarms.notifyDue(context, it, intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) } }
                         // From this alarm's own time (not now), so a dose due while it was running late isn't skipped.
                         MedAlarms.scheduleNext(context, if (intent.getBooleanExtra(MedAlarms.EXTRA_FOLLOW_UP, false)) LocalDateTime.now() else at ?: LocalDateTime.now())
                         // The widgets' "next dose" moves on with the clock.
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
                     }
-                    MedAlarms.ACTION_TAKEN -> at?.let { MedAlarms.markAll(context, it, DoseStatus.TAKEN) }
-                    MedAlarms.ACTION_SKIP -> at?.let { MedAlarms.markAll(context, it, DoseStatus.SKIPPED) }
+                    MedAlarms.ACTION_TAKEN -> at?.let { Trouble.guard(context, Trouble.DOSE) { MedAlarms.markAll(context, it, DoseStatus.TAKEN) } }
+                    MedAlarms.ACTION_SKIP -> at?.let { Trouble.guard(context, Trouble.DOSE) { MedAlarms.markAll(context, it, DoseStatus.SKIPPED) } }
                     MedAlarms.ACTION_UNDO -> at?.let {
-                        MedAlarms.undoAll(context, it, intent.getLongArrayExtra(MedAlarms.EXTRA_LOGS) ?: LongArray(0), intent.getLongExtra(MedAlarms.EXTRA_TIME, 0))
+                        Trouble.guard(context, Trouble.DOSE) {
+                            MedAlarms.undoAll(context, it, intent.getLongArrayExtra(MedAlarms.EXTRA_LOGS) ?: LongArray(0), intent.getLongExtra(MedAlarms.EXTRA_TIME, 0))
+                        }
                     }
-                    MedAlarms.ACTION_SNOOZE -> at?.let { MedAlarms.snooze(context, it) }
+                    MedAlarms.ACTION_SNOOZE -> at?.let { Trouble.guard(context, Trouble.REMINDER) { MedAlarms.snooze(context, it) } }
                     MedAlarms.ACTION_TEST -> MedAlarms.postTest(context)
-                    MedAlarms.ACTION_ROUNDUP -> { MedAlarms.postRoundup(context); MedAlarms.scheduleRoundup(context) }
+                    MedAlarms.ACTION_ROUNDUP -> { Trouble.guard(context, Trouble.REMINDER) { MedAlarms.postRoundup(context) }; MedAlarms.scheduleNext(context) }
                     // Swiped away: not a "no", just "later".
-                    MedAlarms.ACTION_DISMISSED -> at?.let { if (Meds.openAt(context, it).isNotEmpty()) MedAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) }
+                    MedAlarms.ACTION_DISMISSED -> at?.let { Trouble.guard(context, Trouble.REMINDER) { if (Meds.openAt(context, it).isNotEmpty()) MedAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) } }
                 }
             } finally {
                 pending.finish()

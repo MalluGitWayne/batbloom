@@ -122,6 +122,12 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun theOnlyAdviceToUninstallSaysWhatItDeletesAndToBackUpFirst() {
+        val s = com.malluwayne.batbloom.update.SelfUpdate.OTHER_KEY
+        assertTrue("deletes all your data" in s)
+        assertTrue(s.indexOf("Back up first") in 0 until s.indexOf("then uninstall"))
+    }
+
     @Test fun aSecondBackupOnOneDayGetsItsOwnName() {
         val b = com.malluwayne.batbloom.data.AutoBackup
         val at = start.atTime(19, 5, 9)

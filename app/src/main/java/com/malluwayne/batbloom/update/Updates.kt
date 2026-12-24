@@ -112,6 +112,12 @@ object Updates {
 object SelfUpdate {
     private const val FILE = "update.apk"
 
+    /** Uninstalling is the only way past another key, and it deletes everything: the backup comes first. */
+    const val OTHER_KEY = "This update is signed with a different key, so it can't be installed over this app. " +
+        "Uninstalling Batbloom deletes all your data: your medications, doses and sessions. " +
+        "Back up first in Settings › Backup › Share, and check that the file is there. " +
+        "Only then uninstall Batbloom, install the new version from GitHub and restore the backup."
+
     sealed interface State {
         data object Idle : State
         data class Downloading(val done: Long, val total: Long) : State
@@ -225,7 +231,7 @@ object SelfUpdate {
             val theirs = apk.signingInfo?.apkContentsSigners?.map { sha(it.toByteArray()) }?.toSet()
             val ours = mine.signingInfo?.apkContentsSigners?.map { sha(it.toByteArray()) }?.toSet()
             if (theirs != null && ours != null && theirs != ours) {
-                return "This APK has a different signing key. Uninstall Batbloom once and install it from GitHub."
+                return OTHER_KEY
             }
         }
         return null

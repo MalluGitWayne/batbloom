@@ -73,5 +73,5 @@ The signing key lives outside the repo in `~/.batbloom/` and `~/.gradle/gradle.p
 | Plants don't wilt when you leave | Turn on leave detection (Settings › Permissions › Usage access). |
 | The weekly backup failed | Settings › Backup › Folder: choose the folder again. |
 | "This backup file is damaged" | Nothing was changed. Restore an older copy. |
-| "App not installed" | The APK is signed with another key, such as a debug build. Make a backup before you uninstall anything. |
+| "App not installed" | The APK is signed with another key, such as a debug build. Uninstalling Batbloom deletes all its data: save a backup outside the app first (Settings › Backup › Share), then uninstall. |
 | `SDK location not found` when building | Set `ANDROID_HOME` to the SDK folder, or open the project once in Android Studio. |

@@ -93,13 +93,14 @@ sealed interface Verdict {
 
 /**
  * Leaving for a non-allowed app starts a grace period; coming back (or going to an allowed app) within it
- * cancels the warning, otherwise the session fails. Screen off never counts as leaving.
+ * cancels the warning, otherwise the session fails. Screen off never counts as leaving, and neither does anything over
+ * the lock screen (an alarm, a call): no other app can be opened there. Once unlocked, the app on screen counts again.
  */
 class LeaveGuard(private val graceMs: Long = Rules.GRACE_MS) {
     private var awaySince: Long? = null
 
-    fun update(foreground: String?, allowed: Boolean, interactive: Boolean, now: Long): Verdict {
-        if (!interactive || foreground == null || allowed) {
+    fun update(foreground: String?, allowed: Boolean, interactive: Boolean, now: Long, locked: Boolean = false): Verdict {
+        if (!interactive || locked || foreground == null || allowed) {
             awaySince = null
             return Verdict.Ok
         }

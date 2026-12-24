@@ -122,6 +122,20 @@ class ReviewFixesTest {
         assertEquals(emptyList<String>(), b.toDelete(listOf(ok, "$ok.tmp.json"), keep = 1))
     }
 
+    @Test fun anAlarmOverTheLockScreenIsNotLeavingButAnAppAfterUnlockingIs() {
+        val g = com.malluwayne.batbloom.focus.LeaveGuard(10_000)
+        val ok = com.malluwayne.batbloom.focus.Verdict.Ok
+        // The clock app rings over the lock screen for a minute, screen on.
+        for (s in 0..60) assertEquals(ok, g.update("clock", false, true, s * 1000L, locked = true))
+        // Unlocked with another app open: the full grace period starts now, and then it counts.
+        assertEquals(com.malluwayne.batbloom.focus.Verdict.Warning(10, "clock"), g.update("clock", false, true, 61_000, locked = false))
+        assertEquals(com.malluwayne.batbloom.focus.Verdict.Fail("video"), g.update("video", false, true, 71_000, locked = false))
+        // Locking in the middle of a warning ends it.
+        val h = com.malluwayne.batbloom.focus.LeaveGuard(10_000)
+        h.update("video", false, true, 0); assertEquals(ok, h.update("video", false, true, 9_000, locked = true))
+        assertEquals(com.malluwayne.batbloom.focus.Verdict.Warning(10, "video"), h.update("video", false, true, 12_000))
+    }
+
     @Test fun theMainWidgetCanBeMadeAsNarrowAsALauncherAllows() {
         fun side(space: Float, wDp: Int, share: Float) = com.malluwayne.batbloom.widget.BloomWidget.plantSide(space, wDp * share)
         for (w in 1..400) for (space in listOf(-80f, 0f, 60f, 300f)) for (share in listOf(0.46f, 0.62f)) assertTrue(side(space, w, share) in 0f..w * share)

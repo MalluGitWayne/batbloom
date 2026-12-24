@@ -235,7 +235,8 @@ class FocusService : Service() {
                 val pkg = rd.poll(System.currentTimeMillis())
                 val policy = AllowPolicy(packageName, systemAllowed, userAllowed)
                 val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-                when (val v = guard.update(pkg, pkg?.let(policy::isAllowed) ?: true, interactive, now)) {
+                val locked = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+                when (val v = guard.update(pkg, pkg?.let(policy::isAllowed) ?: true, interactive, now, locked)) {
                     Verdict.Ok -> if (s.warningSeconds != null) {
                         FocusEngine.state.value = s.copy(warningSeconds = null, warningApp = null)
                         NotificationManagerCompat.from(this).cancel(NOTIF_WARN)

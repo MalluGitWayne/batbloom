@@ -145,6 +145,13 @@ object MedSchedule {
             .filter { !it.isAfter(now) && !now.isAfter(it.plusHours(hours)) }
             .distinct().sorted()
 
+    /** The doses of [date] whose time was changed by editing [old] into [new]: (time before, time now). An added or removed one isn't moved. */
+    fun movedDoses(old: MedEntity, new: MedEntity, date: LocalDate): List<Pair<LocalDateTime, LocalDateTime>> {
+        val before = dosesOn(listOf(old), date).map { it.at }
+        val after = dosesOn(listOf(new), date).map { it.at }
+        return (before - after.toSet()).sorted().zip((after - before.toSet()).sorted())
+    }
+
     /** Every scheduled time from [first] up to [now], both included. */
     fun timesBetween(meds: List<MedEntity>, first: LocalDateTime, now: LocalDateTime): List<LocalDateTime> =
         generateSequence(first.toLocalDate()) { it.plusDays(1) }.takeWhile { !it.isAfter(now.toLocalDate()) }

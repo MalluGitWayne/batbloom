@@ -146,6 +146,15 @@ class ReviewFixesTest {
         assertEquals(later.pastTimes, DoseSchedule(start, courseDays = 70, amTime = t(10), pmTime = t(22)).after(later, start.plusDays(8)).pastTimes)
     }
 
+    @Test fun onlyDosesWhoseTimeChangedCountAsMoved() {
+        val old = med("Daily", times = "08:00*1;20:00*1")
+        fun moved(times: String) = MedSchedule.movedDoses(old, old.copy(times = times), start).map { (a, b) -> a.hour to b.hour }
+        assertEquals(listOf(20 to 18), moved("08:00*1;18:00*1"))
+        assertEquals(listOf(8 to 9, 20 to 21), moved("09:00*1;21:00*1"))
+        assertEquals("another amount, one more, one less", List(3) { emptyList<Any>() }, listOf(moved("08:00*2;20:00*1"), moved("06:00*1;08:00*1;20:00*1"), moved("08:00*1")))
+        assertEquals("not a dose of that day", emptyList<Any>(), MedSchedule.movedDoses(old, old.copy(times = "08:00*1;18:00*1"), start.minusDays(1)))
+    }
+
     @Test fun missedDosesAreListedWithTheirDates() {
         val d = LocalDate.of(2026, 12, 23)
         fun dose(day: Long, h: Int, name: String) = com.malluwayne.batbloom.meds.MissedDoses.Dose(d.plusDays(day).atTime(h, 0), name)

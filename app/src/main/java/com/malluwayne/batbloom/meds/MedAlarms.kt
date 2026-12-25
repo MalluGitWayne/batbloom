@@ -44,7 +44,20 @@ object Meds {
         // A reminder still showing for a time that's no longer in the schedule can't log anything: take it away.
         clearOldReminders(context, old)
         MedAlarms.scheduleNext(context)
+        old?.let { Trouble.guard(context, Trouble.REMINDER) { remindMoved(context, it, m) } }
         return id
+    }
+
+    /**
+     * A dose whose time was just moved to one that has already passed: no alarm will come for it any more, so it's
+     * reminded about now, unless it's logged. Also yesterday's, if its reminder was still going (an edit after midnight).
+     */
+    suspend fun remindMoved(context: Context, old: MedEntity, new: MedEntity, now: LocalDateTime = LocalDateTime.now()) {
+        val today = now.toLocalDate()
+        MedSchedule.movedDoses(old, new, today).map { it.second }
+            .plus(MedSchedule.movedDoses(old, new, today.minusDays(1)).filter { (from, _) -> !now.isAfter(from.plusHours(MedAlarms.REMIND_FOR_HOURS)) }.map { it.second })
+            .filter { !it.isAfter(now) }.distinct().sorted()
+            .forEach { MedAlarms.notifyDue(context, it, followUp = false, today = today) }
     }
 
     private suspend fun clearOldReminders(context: Context, old: MedEntity?) {
@@ -201,7 +214,7 @@ object MedAlarms {
     const val EXTRA_FOLLOW_UP = "followUp"
     private const val RC_NEXT = 500
     private const val FOLLOW_UP_MIN = 30L
-    private const val REMIND_FOR_HOURS = 3L
+    const val REMIND_FOR_HOURS = 3L
 
     fun ensureChannel(context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -291,14 +304,14 @@ object MedAlarms {
         times.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
     }
 
-    suspend fun notifyDue(context: Context, at: LocalDateTime, followUp: Boolean) {
+    suspend fun notifyDue(context: Context, at: LocalDateTime, followUp: Boolean, today: java.time.LocalDate = java.time.LocalDate.now()) {
         // A follow-up or snooze set before reminders (or the Meds tab) were switched off still arrives: ignore it.
         if (!on(context)) return
         val open = Meds.openAt(context, at)
         if (open.isEmpty()) return
         val time = DateTimeFormatter.ofPattern("h:mm a").format(at)
         // A dose of another day says so: "Time for Metformin · yesterday".
-        val day = MissedDoses.dayNote(at.toLocalDate())
+        val day = MissedDoses.dayNote(at.toLocalDate(), today)
         val names = open.joinToString(", ") { it.med.name }
         val lines = open.joinToString("\n") { d ->
             // The very last dose of a course says so.

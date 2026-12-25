@@ -297,6 +297,47 @@ class MedLoggingTest {
         }
     }
 
+    /** 8 PM moved to 6 PM at 7 PM: no alarm comes for 6 PM any more, so the reminder shows right away. */
+    @Test fun movingADoseToATimeAlreadyPastRemindsAtOnce() = runBlocking {
+        val log = com.malluwayne.batbloom.meds.ReminderLog.meds(ctx)
+        val f = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")
+        fun stamps() = ctx.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification.extras }
+            .filter { "Test med" in "${it.getString("android.title")}" }.map { "${it.getCharSequence("android.subText")}" }
+        // As the app does it on the real clock: one minute to midnight moved to midnight, already past whatever the time is.
+        val before = add(times = "23:59*1")
+        clearAll()
+        Meds.save(ctx, before.copy(times = "00:00*1"))
+        waitUntil { showing("Time for Test med") }
+        assertTrue("${stamps()}", stamps().single().startsWith(f.format(today)))
+        assertEquals("nothing is logged", 1, Meds.openAt(ctx, today.atStartOfDay()).size); assertEquals(10.0, med().stock, 0.0)
+        // Logged already: moving it says nothing.
+        Meds.mark(ctx, dose(), DoseStatus.TAKEN)
+        waitUntil { !showing("Test med") }
+        Meds.save(ctx, med().copy(times = "00:01*1")); Thread.sleep(400)
+        assertTrue("asked again for a dose already taken", !showing("Time for Test med"))
+        // At a time picked for the test: hours late still counts, a time to come doesn't.
+        suspend fun move(from: String, to: String, now: LocalDateTime) {
+            val old = med().copy(times = "$from*1"); val new = old.copy(times = "$to*1")
+            app.db.meds().update(new); clearAll(); Meds.remindMoved(ctx, old, new, now)
+        }
+        val day = today.plusDays(4)
+        move("20:00", "09:00", day.atTime(19, 0)); waitUntil { stamps().size == 1 }
+        assertTrue(stamps().single().startsWith(f.format(day)))
+        move("20:00", "19:30", day.atTime(19, 0)); Thread.sleep(400); assertTrue(stamps().isEmpty())
+        // Just after midnight: last night's dose, still being reminded about, moved to 11:30 PM. It says "yesterday".
+        move("23:50", "23:30", day.plusDays(1).atTime(0, 10)); waitUntil { stamps().size == 1 }
+        assertTrue(stamps().single().startsWith(f.format(day)) && showing("Time for Test med · yesterday"))
+        // After the clock jumped ten days, and what it skipped was told: today's dose, with today's date, and only that one.
+        val later = day.plusDays(10)
+        app.db.meds().update(med().copy(times = "20:00*1")); clearAll()
+        log.set(day.atTime(20, 0).toString()); MedAlarms.scheduleNext(ctx, later.atTime(19, 0))
+        waitUntil { note() != null }
+        assertEquals("10 doses passed without a reminder", note()!!.getString("android.title"))
+        move("20:00", "18:00", later.atTime(19, 0)); waitUntil { stamps().size == 1 }
+        assertTrue(stamps().single().startsWith(f.format(later)))
+        assertEquals("only the one taken by hand", 1, app.db.meds().slotLogs(today.toString(), later.plusDays(1).toString()).count { it.medId == id })
+    }
+
     /** Snoozed close to the next dose: both reminders stay, each with its date, also over midnight and after a clock jump. */
     @Test fun snoozingNearTheNextDoseLosesNeitherReminder() = runBlocking {
         val course = app.prefs.schedule.value

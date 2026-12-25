@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.MainActivity
 import com.malluwayne.batbloom.R
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.SessionEntity
 import com.malluwayne.batbloom.focus.FocusEngine.State
 import com.malluwayne.batbloom.plants.PlantCatalog
@@ -56,7 +57,7 @@ class FocusService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannels(this)
-        FocusEngine.alarmTick = { scope.launch { tick() } }
+        FocusEngine.alarmTick = { scope.launch { Trouble.guard(this@FocusService, null) { tick() } } }
         scope.launch { app.repo.allowedApps.collect { userAllowed = it } }
     }
 
@@ -81,7 +82,10 @@ class FocusService : Service() {
                     else -> { showPlaceholder(); stop() }
                 }
             }
-            ACTION_STOP -> (FocusEngine.state.value as? State.Running)?.let { stopStopwatch(it) } ?: stop()
+            // Too early, a stopwatch wilts: "Stop" in the notification asks first then, as the app does.
+            ACTION_STOP -> (FocusEngine.state.value as? State.Running)?.let {
+                if (intent.getBooleanExtra(EXTRA_SURE, false) || Rules.stopwatchCounts(now() - it.startAt)) stopStopwatch(it) else askGiveUp(stopping = true)
+            } ?: if (FocusEngine.isActive) showOngoing() else stop()
             // From the session notification: let notifications through again, keep focusing.
             ACTION_DND_OFF -> { Dnd.restore(this); if (FocusEngine.state.value is State.Running || FocusEngine.state.value is State.Break) showOngoing() else stop() }
             // "Give up" in the notification asks first, as the button in the app does: it's easy to hit by accident.
@@ -103,8 +107,11 @@ class FocusService : Service() {
 
     /** While the notification asks "Give up?", until when (uptime); it goes back by itself. */
     private var askingUntil = 0L
+    /** It was "Stop" on a stopwatch that's asking: a yes stops it, and it still counts if 10 minutes have passed by then. */
+    private var askingStop = false
 
-    private fun askGiveUp() {
+    private fun askGiveUp(stopping: Boolean = false) {
+        askingStop = stopping
         askingUntil = android.os.SystemClock.elapsedRealtime() + ASK_MS
         showOngoing()
         scope.launch {
@@ -117,7 +124,7 @@ class FocusService : Service() {
         // A session the app was closed in, never picked up: it keeps its minutes before this one takes its place.
         LiveSessions.load(this)?.let { old ->
             LiveSessions.clear(this)
-            app.appScope.launch { LiveSessions.finish(app, old) }
+            app.appScope.launch { Trouble.guard(app, Trouble.SESSION) { LiveSessions.finish(app, old) } }
         }
         prepare()
         startRound(req, if (req.plan != null) 1 else null, blooms = 0)
@@ -133,7 +140,8 @@ class FocusService : Service() {
     private fun startLoop() {
         if (loop == null) loop = scope.launch {
             while (isActive) {
-                tick()
+                // One bad second (a phone maker's own usage-access error, say) must not stop the timer.
+                Trouble.guard(this@FocusService, null) { tick() }
                 delay(1_000)
             }
         }
@@ -192,7 +200,7 @@ class FocusService : Service() {
         scheduleAlarm(r.endAt)
         // In the app's scope, not the service's: giving up at once stops the service and cancels its scope, and the
         // row must still be written and then closed as given up (not left "running" and later offered as cut off).
-        app.appScope.launch(Dispatchers.Main.immediate) {
+        app.appScope.launch(Dispatchers.Main.immediate) { Trouble.guard(app, Trouble.SESSION) {
             val id = withContext(Dispatchers.IO) {
                 app.repo.startSession(
                     SessionEntity(
@@ -206,7 +214,7 @@ class FocusService : Service() {
             // Given up in the instant before its row was written (a round lasts at least 10 minutes).
             else withContext(Dispatchers.IO) { app.repo.finishSession(id, false, now(), "gave up") }
             BloomWidget.refresh(app)
-        }
+        } }
     }
 
     private var lastWidget = 0L
@@ -231,9 +239,10 @@ class FocusService : Service() {
                 val rd = reader ?: return
                 // Usage events carry the phone's own clock, so they're asked for by it (not the session's clock).
                 val pkg = rd.poll(System.currentTimeMillis())
-                val policy = AllowPolicy(packageName, systemAllowed, userAllowed)
+                val policy = AllowPolicy(packageName, systemAllowed, userAllowed, Device.HELPERS)
                 val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-                when (val v = guard.update(pkg, pkg?.let(policy::isAllowed) ?: true, interactive, now)) {
+                val locked = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+                when (val v = guard.update(pkg, pkg?.let { policy.isAllowed(it, rd.from) } ?: true, interactive, now, locked)) {
                     Verdict.Ok -> if (s.warningSeconds != null) {
                         FocusEngine.state.value = s.copy(warningSeconds = null, warningApp = null)
                         NotificationManagerCompat.from(this).cancel(NOTIF_WARN)
@@ -263,7 +272,7 @@ class FocusService : Service() {
         val endedAt = if (actualMinutes != null) now().coerceAtMost(r.endAt) else if (success) r.endAt else now()
         val blooms = r.blooms + if (success) 1 else 0
         if (r.sessionId >= 0) app.appScope.launch {
-            app.repo.finishSession(r.sessionId, success, endedAt, reason, actualMinutes)
+            Trouble.guard(app, Trouble.SESSION) { app.repo.finishSession(r.sessionId, success, endedAt, reason, actualMinutes) }
             BloomWidget.refresh(app)
         }
         val plan = r.request.plan
@@ -290,8 +299,10 @@ class FocusService : Service() {
         Dnd.restore(this)
         FocusEngine.state.value = State.Idle
         app.appScope.launch {
-            app.repo.finishSession(r.sessionId, false, now(), "gave up")
-            app.repo.removeWilted(r.sessionId)
+            Trouble.guard(app, Trouble.SESSION) {
+                app.repo.finishSession(r.sessionId, false, now(), "gave up")
+                app.repo.removeWilted(r.sessionId)
+            }
             BloomWidget.refresh(app)
         }
         stop()
@@ -365,15 +376,15 @@ class FocusService : Service() {
             )
             else -> return
         }
-        fun action(rc: Int, name: String, round: Long? = null) = PendingIntent.getService(
-            this, rc, Intent(this, FocusService::class.java).setAction(name).apply { round?.let { putExtra(EXTRA_ROUND, it) } },
+        fun action(rc: Int, name: String, round: Long? = null, sure: Boolean = false) = PendingIntent.getService(
+            this, rc, Intent(this, FocusService::class.java).setAction(name).apply { round?.let { putExtra(EXTRA_ROUND, it) }; if (sure) putExtra(EXTRA_SURE, true) },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val running = FocusEngine.state.value as? State.Running
         val asking = running != null && android.os.SystemClock.elapsedRealtime() < askingUntil
         val n = NotificationCompat.Builder(this, CH_SESSION)
             .setSmallIcon(R.drawable.ic_stat_bloom)
-            .setContentTitle(if (asking) "Give up?" else title)
+            .setContentTitle(if (asking) (if (askingStop) "Stop before ${Rules.MIN_MINUTES} minutes?" else "Give up?") else title)
             .setContentText(if (asking) "Your ${PlantCatalog.byId(running.plantId).name} will wilt." else text)
             .setWhen(System.currentTimeMillis() + (endAt - now()))
             .setShowWhen(true)
@@ -385,7 +396,8 @@ class FocusService : Service() {
             .setContentIntent(openApp())
             .apply {
                 if (asking) {
-                    addAction(0, "Yes, give up", action(6, ACTION_GIVE_UP, running.startAt))
+                    if (askingStop) addAction(0, "Yes, stop", action(9, ACTION_STOP, sure = true))
+                    else addAction(0, "Yes, give up", action(6, ACTION_GIVE_UP, running.startAt))
                     addAction(0, "Keep going", action(7, ACTION_KEEP_GOING))
                 } else if (running != null) addAction(0, "Give up", action(8, ACTION_ASK_GIVE_UP))
                 else addAction(0, "End cycle", action(1, ACTION_GIVE_UP))
@@ -459,6 +471,8 @@ class FocusService : Service() {
         private const val ACTION_ASK_GIVE_UP = "batbloom.ASK_GIVE_UP"
         private const val ACTION_KEEP_GOING = "batbloom.KEEP_GOING"
         private const val EXTRA_ROUND = "round"
+        /** The question was already asked and answered. */
+        const val EXTRA_SURE = "sure"
         private const val ASK_MS = 10_000L
         const val ACTION_STOP = "batbloom.STOP"
         const val ACTION_DND_OFF = "batbloom.DND_OFF"

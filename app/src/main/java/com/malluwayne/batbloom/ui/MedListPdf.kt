@@ -41,7 +41,8 @@ object MedListPdf {
                 ),
             )
         }
-        meds.filter { !it.archived }.sortedBy { it.name.lowercase() }.forEach { m ->
+        // A finished course isn't something you take any more: a doctor reading the list would think it is.
+        meds.filter { !it.archived && !MedSchedule.finished(it, today) }.sortedBy { it.name.lowercase() }.forEach { m ->
             val sched = if (Frequency.of(m.frequency) == Frequency.Taper) {
                 MedSchedule.parsePhases(m.times).joinToString("; ") { p ->
                     "days ${p.from}-${p.to}: " + p.times.joinToString(", ") { "${MedSchedule.qtyLabel(m, it.qty)} at ${it.time}" }

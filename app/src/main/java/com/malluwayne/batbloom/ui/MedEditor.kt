@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.meds.Frequency
 import com.malluwayne.batbloom.meds.MedForm
@@ -147,8 +148,12 @@ fun MedEditor(start: MedEntity, modifier: Modifier, startStep: Int = 0, fromDraf
         com.malluwayne.batbloom.Nav.wantNotifications(ctx)
         val m = build()
         val setStock = stockEdited
-        BatbloomApp.instance.appScope.launch { Meds.save(ctx, m, setStock) }
-        Notice.show("${m.name} " + if (isNew) "added" else "saved")
+        val app = BatbloomApp.instance
+        app.appScope.launch {
+            val id = Trouble.guard(app, Trouble.MEDICATION) { Meds.save(app, m, setStock) }
+            // Not saved: the Meds tab offers the form again, with everything typed.
+            if (id == null) MedDraft.save(app, m, DETAILS, setStock) else Notice.show("${m.name} " + if (isNew) "added" else "saved")
+        }
         onClose()
     }
 
@@ -475,5 +480,6 @@ internal object MedDraft {
         return runCatching { com.malluwayne.batbloom.data.Backup.medFromJson(org.json.JSONObject(json)) to sp(c).getInt("step", 0) }.getOrNull()
     }
 
-    fun clear(c: android.content.Context) = sp(c).edit { clear() }
+    /** On disk at once: a restore clears it too, right before the app restarts. */
+    fun clear(c: android.content.Context) = sp(c).edit(commit = true) { clear() }
 }

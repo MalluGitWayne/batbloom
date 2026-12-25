@@ -16,13 +16,16 @@ class BatbloomApp : Application() {
     lateinit var db: AppDatabase private set
     lateinit var repo: Repository private set
     lateinit var prefs: Prefs private set
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + Trouble.handler)
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Today.watch(this)
+        com.malluwayne.batbloom.data.Backup.putBackIfCutOff(this) { AppDatabase.create(this).also { db = it } }
+            ?.let { com.malluwayne.batbloom.ui.Notice.show(it) }
         prefs = Prefs(this) // before the database: whether its file exists tells an updated app from a new one
-        db = AppDatabase.create(this)
+        if (!::db.isInitialized) db = AppDatabase.create(this)
         repo = Repository(db, appScope)
         // A fresh process cannot have a live session, so a row still RUNNING was cut off (phone restart, app killed).
         // Closed mid-session (phone restart, app killed): undo the session's Do Not Disturb.
@@ -30,13 +33,13 @@ class BatbloomApp : Application() {
         // A session the app was closed in is kept on disk: settle it (keep its minutes, or leave it for the screen to
         // carry on), then clear out any other row still marked as running.
         if (FocusEngine.state.value is FocusEngine.State.Idle) repo.staleCheck = appScope.launch {
-            com.malluwayne.batbloom.focus.LiveSessions.settle(this@BatbloomApp, canResume = false)
+            Trouble.guard(this@BatbloomApp, Trouble.SESSION) { com.malluwayne.batbloom.focus.LiveSessions.settle(this@BatbloomApp, canResume = false) }
             BloomWidget.refresh(this@BatbloomApp)
         }
         DoseAlarms.ensureChannels(this)
         DoseAlarms.scheduleNext(this)
         com.malluwayne.batbloom.guard.Reminders.ensureChannels(this)
-        com.malluwayne.batbloom.guard.Reminders.scheduleAll(this)
+        Trouble.guard(this, Trouble.OTHER_REMINDER) { com.malluwayne.batbloom.guard.Reminders.scheduleAll(this) }
         appScope.launch { DoseAlarms.checkBadges(this@BatbloomApp) }
         Shortcuts.update(this)
         com.malluwayne.batbloom.meds.MedAlarms.ensureChannel(this)

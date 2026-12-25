@@ -38,6 +38,9 @@ import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.meds.HistoryEntry
 import com.malluwayne.batbloom.meds.MedHistory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -53,11 +56,12 @@ private val hDay = DateTimeFormatter.ofPattern("EEEE, d MMMM")
 fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
     val app = BatbloomApp.instance
     val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     // 90 days at a time; "Show older" reaches further back.
     var days by remember { mutableIntStateOf(90) }
-    val since = remember(days, today) { today.minusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli() }
+    val since = remember(days, today, zone) { today.minusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli() }
     val logs by remember(since) { app.db.meds().logsAfter(since) }.collectAsState(emptyList())
     val meds by remember { app.db.meds().all() }.collectAsState(emptyList())
     val course by app.repo.doses.collectAsState(emptyList())
@@ -77,12 +81,13 @@ fun MedHistoryScreen(modifier: Modifier, onBack: () -> Unit) {
             contentPadding = PaddingValues(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             item {
-                val (taken, due) = remember(meds, schedule, all, filter, today) {
+                val (taken, due) = remember(meds, schedule, all, filter, today, zone) {
                     MedHistory.adherence(meds, schedule, all, today.minusDays(29), java.time.LocalDateTime.now(zone), zone, filter)
                 }
                 SubHeader(
                     "History", "Medications", if (due > 0) "Last 30 days: ${taken * 100 / due}% of scheduled doses taken" else "Every dose you log shows here",
-                    actions = { TextButton({ shareCsv(ctx, shown) }, enabled = shown.isNotEmpty()) { Text("Share") } }, onBack = onBack,
+                    // Everything ever logged (of one medication, if that's picked), not just the days loaded here.
+                    actions = { TextButton({ scope.launch { shareCsv(ctx, filter) } }, enabled = shown.isNotEmpty()) { Text("Share") } }, onBack = onBack,
                 )
             }
             if (names.size > 1) item {
@@ -158,13 +163,20 @@ private fun lateText(min: Long): String = when {
     else -> "${min / 1440}d" + if ((min % 1440) / 60 > 0) " ${(min % 1440) / 60}h" else ""
 }
 
+/** Every dose ever logged, newest first: all of them, or those of the medication called [name]. */
+internal suspend fun fullHistory(app: BatbloomApp, name: String?): List<HistoryEntry> =
+    MedHistory.entries(app.db.meds().allNow(), app.db.backup().medLogs(), app.db.backup().doses(), app.prefs.schedule.value, ZoneId.systemDefault())
+        .filter { name == null || it.name == name }
+
 /** Shares the history as a spreadsheet file (opens in Sheets or Excel, or goes by mail). */
-private fun shareCsv(ctx: android.content.Context, entries: List<HistoryEntry>) {
+private suspend fun shareCsv(ctx: android.content.Context, name: String?) {
     runCatching {
-        val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
-        val file = java.io.File(dir, "batbloom-medication-history-${LocalDate.now()}.csv").apply {
-            // The UTF-8 mark first, so Excel reads "·" and names in any language correctly (Sheets doesn't mind it).
-            writeText(0xFEFF.toChar() + MedHistory.csv(entries))
+        val file = withContext(Dispatchers.IO) {
+            val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
+            java.io.File(dir, "batbloom-medication-history-${LocalDate.now()}.csv").apply {
+                // The UTF-8 mark first, so Excel reads "·" and names in any language correctly (Sheets doesn't mind it).
+                writeText(0xFEFF.toChar() + MedHistory.csv(fullHistory(BatbloomApp.instance, name)))
+            }
         }
         val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.share", file)
         ctx.startActivity(android.content.Intent.createChooser(

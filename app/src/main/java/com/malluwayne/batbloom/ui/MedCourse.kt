@@ -26,7 +26,6 @@ import com.malluwayne.batbloom.quit.DoseAlarms
 import com.malluwayne.batbloom.quit.DoseSchedule
 import com.malluwayne.batbloom.quit.Doses
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -41,7 +40,7 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
     val strength by prefs.tabletStrength.collectAsState()
     val doses by app.repo.doses.collectAsState(emptyList())
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     val day = schedule.dayNumber(today)
     val fmt = remember { DateTimeFormatter.ofPattern("EEE d MMM yyyy") }
     val tf = remember { DateTimeFormatter.ofPattern("h:mm a") }
@@ -80,20 +79,13 @@ fun CourseDetail(modifier: Modifier, onBack: () -> Unit) {
             )
             if (day in 1..schedule.courseDays) Meter(day.toFloat() / schedule.courseDays, Accent)
             // Outside the course this is (0, 0): "no doses", not day 1's or the last day's doses.
-            val (am, pm) = schedule.dosesOnDay(day)
             Text(
-                "Today: " + listOfNotNull(
-                    if (am > 0) "${Doses.formatMg(am)} at ${tf.format(schedule.amTime)}" else null,
-                    if (pm > 0) "${Doses.formatMg(pm)} at ${tf.format(schedule.pmTime)}" else null,
-                ).joinToString(" · ").ifBlank { "no doses" },
+                "Today: " + schedule.slotsOn(today).joinToString(" · ") { "${Doses.formatMg(it.mg)} at ${tf.format(schedule.timeOf(it, zone))}" }.ifBlank { "no doses" },
                 color = Muted, fontSize = Type.small,
             )
-            val taken = doses.count { it.status == DoseStatus.TAKEN }
-            // Doses whose time has come, plus any logged early (so a dose taken early never shows more taken than due).
-            val now = java.time.ZonedDateTime.now(zone)
-            val logged = doses.map { it.key }.toSet()
-            val due = schedule.slotsFrom(schedule.start).takeWhile { !it.date.isAfter(today) }
-                .count { !schedule.timeOf(it, zone).isAfter(now) || it.key in logged }
+            val (taken, due) = schedule.progress(
+                doses.filter { it.status == DoseStatus.TAKEN }.map { it.key }.toSet(), doses.map { it.key }.toSet(), java.time.ZonedDateTime.now(zone),
+            )
             if (due > 0) Text("$taken of $due doses so far taken", color = Muted, fontSize = Type.small)
         }
 

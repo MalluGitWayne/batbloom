@@ -85,6 +85,119 @@ class ScreensTest {
         rule.onNodeWithText("Score").assertIsDisplayed()
     }
 
+    /** Left open over midnight, every page moves on to the new day without being touched. */
+    @Test fun openPagesFollowTheDate() {
+        val p = BatbloomApp.instance.prefs
+        val was = p.examDate.value
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now()
+        fun set(days: Long) = rule.runOnUiThread { Today.refresh(java.time.Clock.fixed(today.plusDays(days).atTime(12, 0).atZone(zone).toInstant(), zone)) }
+        rule.runOnUiThread { p.setExamDate(today.plusDays(10)); Nav.tab.value = 5 }
+        rule.waitForIdle()
+        try {
+            rule.onNodeWithText("days to FMGE").assertExists(); rule.onNodeWithText("10").assertExists()
+            set(1); rule.waitForIdle()
+            rule.onNodeWithText("9").assertExists()
+            set(0); rule.waitForIdle(); rule.onNodeWithText("10").assertExists()
+        } finally {
+            rule.runOnUiThread { p.setExamDate(was); Today.refresh() }
+        }
+    }
+
+    /** Android's install question can go away unanswered (Home, a call): the page must not stay on "Installing". */
+    @Test fun anUnansweredInstallCanBeTriedAgain() {
+        val update = com.malluwayne.batbloom.update.SelfUpdate
+        rule.runOnUiThread { Nav.tab.value = 4 }
+        rule.waitForIdle()
+        rule.onNodeWithText("Updates").performScrollTo().performClick(); rule.waitForIdle()
+        try {
+            rule.runOnUiThread { update.state = com.malluwayne.batbloom.update.SelfUpdate.State.Installing }
+            rule.waitForIdle()
+            rule.onNodeWithText("Try again").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Try again").assertDoesNotExist()
+            org.junit.Assert.assertEquals(com.malluwayne.batbloom.update.SelfUpdate.State.Idle, update.state)
+        } finally {
+            rule.runOnUiThread { update.state = com.malluwayne.batbloom.update.SelfUpdate.State.Idle }
+        }
+    }
+
+    /** Data from a version that didn't save the dates: they're asked for, and stay empty with "Not now". */
+    @Test fun missingDatesAreAskedFor() {
+        val app = BatbloomApp.instance
+        val sp = app.getSharedPreferences("batbloom", android.content.Context.MODE_PRIVATE)
+        val was = app.prefs.quitDate.value
+        sp.edit().putString("ask_dates", "course,quit").commit()
+        val asking = com.malluwayne.batbloom.data.Prefs(app)
+        org.junit.Assert.assertEquals(2, asking.askDates.value.size)
+        fun swap(p: com.malluwayne.batbloom.data.Prefs) = BatbloomApp::class.java.getDeclaredField("prefs").apply { isAccessible = true }.set(app, p)
+        val own = app.prefs
+        try {
+            rule.runOnUiThread { swap(asking) }
+            rule.activityRule.scenario.recreate(); rule.waitForIdle()
+            rule.onNodeWithText("Two dates are missing").assertIsDisplayed()
+            rule.onNodeWithText("Set your quit day").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("OK").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("A date is missing").assertIsDisplayed()
+            org.junit.Assert.assertEquals(java.time.LocalDate.now(), asking.quitDate.value)
+            rule.onNodeWithText("Not now").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("A date is missing").assertDoesNotExist()
+            org.junit.Assert.assertTrue(!sp.contains("ask_dates"))
+        } finally {
+            rule.runOnUiThread { swap(own); own.setQuitDate(was); own.datesAsked() }
+        }
+    }
+
+    /** Choosing what a forgotten session was for must not change what the next one is for. */
+    @Test fun addingAPastSessionLeavesTheNextOneAlone() {
+        val p = BatbloomApp.instance.prefs
+        val was = p.tag.value
+        rule.runOnUiThread { p.setTag("Study"); Nav.garden.value = 0; Nav.tab.value = 1 }
+        rule.waitForIdle()
+        try {
+            rule.onNodeWithContentDescription("More").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Add a session").performClick(); rule.waitForIdle()
+            rule.onAllNodesWithText("Study").onLast().performClick(); rule.waitForIdle()
+            rule.onAllNodesWithText("Reading").onLast().performClick(); rule.waitForIdle()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("Focusing on").fetchSemanticsNodes().isEmpty() }
+            rule.onAllNodesWithText("Reading").onLast().assertIsDisplayed() // the form has it
+            org.junit.Assert.assertEquals("Study", p.tag.value)
+        } finally {
+            rule.runOnUiThread { p.setTag(was) }
+        }
+    }
+
+    /** Too early, Stop on a stopwatch wilts the plant: it asks first, on the screen and in the notification. */
+    @Test fun stoppingAStopwatchTooEarlyAsksFirst() {
+        val engine = com.malluwayne.batbloom.focus.FocusEngine
+        val ctx = BatbloomApp.instance
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        fun note(title: String) = nm.activeNotifications.map { it.notification }.firstOrNull { title in "${it.extras.getCharSequence("android.title")}" }
+        fun tap(title: String, button: String) {
+            rule.waitUntil(10_000) { note(title)?.actions?.any { it.title == button } == true }
+            note(title)!!.actions.first { it.title == button }.actionIntent.send()
+        }
+        fun running() = engine.state.value is com.malluwayne.batbloom.focus.FocusEngine.State.Running
+        rule.runOnUiThread { engine.start(ctx, com.malluwayne.batbloom.focus.FocusEngine.Request(25, "Study", null, "moonflower", stopwatch = true)); Nav.tab.value = 0 }
+        rule.waitUntil(10_000) { (engine.state.value as? com.malluwayne.batbloom.focus.FocusEngine.State.Running)?.let { it.sessionId >= 0 } == true }
+        try {
+            // On the screen: asked, and Keep going keeps it.
+            rule.onNodeWithText("Stop (needs 10 min)").performClick()
+            rule.onNodeWithText("Stop before 10 minutes?").assertIsDisplayed()
+            rule.onNodeWithText("Keep going").performClick()
+            org.junit.Assert.assertTrue(running())
+            // In the notification: the same.
+            tap("Growing your", "Stop"); tap("Stop before 10 minutes?", "Keep going")
+            rule.waitUntil(10_000) { note("Growing your") != null }
+            org.junit.Assert.assertTrue(running())
+            tap("Growing your", "Stop"); tap("Stop before 10 minutes?", "Yes, stop")
+            rule.waitUntil(10_000) { !running() }
+        } finally {
+            if (engine.isActive) engine.giveUp(ctx)
+            rule.waitUntil(10_000) { !engine.isActive }
+            rule.runOnUiThread { engine.dismiss() }
+        }
+    }
+
     /** Every line of Settings opens its page, and Back returns to the list and then to Home. */
     @Test fun settingsPagesOpenAndClose() {
         tab("Home"); rule.onNodeWithContentDescription("Settings").performClick(); rule.waitForIdle()

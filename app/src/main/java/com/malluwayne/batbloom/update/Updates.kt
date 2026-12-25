@@ -77,10 +77,13 @@ object Updates {
         return false
     }
 
+    /** A day has passed since the last check; one in the future was saved while the phone's clock was wrong. */
+    fun checkDue(lastMs: Long, nowMs: Long) = nowMs - lastMs !in 0 until 24 * 3600_000L
+
     /** A quiet check at most once a day, remembered so Settings and the Focus screen can say an update is ready. */
     suspend fun dailyCheck(context: Context) {
         val sp = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
-        if (System.currentTimeMillis() - sp.getLong("checked", 0) < 24 * 3600_000L) return
+        if (!checkDue(sp.getLong("checked", 0), System.currentTimeMillis())) return
         latest()?.let { remember(context, it) }
     }
 
@@ -108,6 +111,12 @@ object Updates {
  */
 object SelfUpdate {
     private const val FILE = "update.apk"
+
+    /** Uninstalling is the only way past another key, and it deletes everything: the backup comes first. */
+    const val OTHER_KEY = "This update is signed with a different key, so it can't be installed over this app. " +
+        "Uninstalling Batbloom deletes all your data: your medications, doses and sessions. " +
+        "Back up first in Settings › Backup › Share, and check that the file is there. " +
+        "Only then uninstall Batbloom, install the new version from GitHub and restore the backup."
 
     sealed interface State {
         data object Idle : State
@@ -222,7 +231,7 @@ object SelfUpdate {
             val theirs = apk.signingInfo?.apkContentsSigners?.map { sha(it.toByteArray()) }?.toSet()
             val ours = mine.signingInfo?.apkContentsSigners?.map { sha(it.toByteArray()) }?.toSet()
             if (theirs != null && ours != null && theirs != ours) {
-                return "This APK has a different signing key. Uninstall Batbloom once and install it from GitHub."
+                return OTHER_KEY
             }
         }
         return null

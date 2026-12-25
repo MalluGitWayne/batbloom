@@ -268,12 +268,19 @@ private fun SetupHint(text: String, action: String, onClick: () -> Unit) {
     }
 }
 
-/** What the session is for: a tag, or an FMGE subject. Picking one is enough; a new tag is added with it. */
+/** What the next session is for. */
 @Composable
 internal fun FocusOnSheet(onClose: () -> Unit) {
     val prefs = BatbloomApp.instance.prefs
     val tag by prefs.tag.collectAsState()
     val subject by prefs.subject.collectAsState()
+    FocusOnSheet(tag, subject, prefs::setTag, prefs::setSubject, onClose)
+}
+
+/** What a session is for: a tag, or an FMGE subject. Picking one is enough; a new tag is added with it. */
+@Composable
+internal fun FocusOnSheet(tag: String, subject: String, setTag: (String) -> Unit, setSubject: (String) -> Unit, onClose: () -> Unit) {
+    val prefs = BatbloomApp.instance.prefs
     val custom by prefs.customTags.collectAsState()
     var adding by rememberSaveable { mutableStateOf(false) }
     var text by rememberSaveable { mutableStateOf("") }
@@ -284,11 +291,11 @@ internal fun FocusOnSheet(onClose: () -> Unit) {
         // "study" is the tag "Study", not a second one.
         val known = all.firstOrNull { it.equals(name, ignoreCase = true) }
         if (known == null) prefs.addTag(name)
-        prefs.setTag(known ?: name)
+        setTag(known ?: name)
     }
     Sheet("Focusing on", onClose, leave = null, onDone = { if (adding) add(); true }) { close ->
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            all.forEach { t -> ChoiceChip(t, tag == t) { prefs.setTag(t); if (t != Tags.FMGE) close() } }
+            all.forEach { t -> ChoiceChip(t, tag == t) { setTag(t); if (t != Tags.FMGE) close() } }
             ChoiceChip("New tag", adding) { adding = !adding }
         }
         if (adding) {
@@ -304,7 +311,7 @@ internal fun FocusOnSheet(onClose: () -> Unit) {
         }
         if (tag == Tags.FMGE && !adding) Column(Modifier.selectableGroup()) {
             SectionTitle("Subject")
-            Tags.fmgeSubjects.forEach { s -> ChoiceRow(s, s == subject, inset = 0.dp) { prefs.setSubject(s); close() } }
+            Tags.fmgeSubjects.forEach { s -> ChoiceRow(s, s == subject, inset = 0.dp) { setSubject(s); close() } }
         }
     }
 }
@@ -357,6 +364,7 @@ private fun RunningView(s: State.Running) {
     val sw = s.request.stopwatch
     val progress = if (sw) Rules.stopwatchGrowth(now - s.startAt) else Rules.progress(s.startAt, s.endAt, now)
     var confirm by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(false) }
     var clockMode by remember { mutableStateOf(false) }
     if (clockMode) ClockMode(s, onExit = { clockMode = false })
     // Started by mistake: in the first seconds it can be cancelled and leaves no wilted plant.
@@ -382,7 +390,7 @@ private fun RunningView(s: State.Running) {
         Spacer(Modifier.height(Space.xl))
         if (sw) {
             val enough = Rules.stopwatchCounts(now - s.startAt)
-            PrimaryButton(if (enough) "Stop and plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") { FocusEngine.stop(ctx) }
+            PrimaryButton(if (enough) "Stop and plant it" else "Stop (needs ${Rules.MIN_MINUTES} min)") { if (enough) FocusEngine.stop(ctx) else confirmStop = true }
             Spacer(Modifier.height(Space.s))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
@@ -398,6 +406,13 @@ private fun RunningView(s: State.Running) {
         dismissButton = { TextButton({ confirm = false }) { Text("Keep going") } },
         title = { Text("Give up?") },
         text = { Text("Your ${PlantCatalog.byId(s.plantId).name} will wilt.") },
+    )
+    if (confirmStop) AlertDialog(
+        onDismissRequest = { confirmStop = false },
+        confirmButton = { TextButton({ confirmStop = false; FocusEngine.stop(ctx) }) { Text("Stop", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ confirmStop = false }) { Text("Keep going") } },
+        title = { Text("Stop before ${Rules.MIN_MINUTES} minutes?") },
+        text = { Text("A stopwatch session needs at least ${Rules.MIN_MINUTES} minutes. Your ${PlantCatalog.byId(s.plantId).name} will wilt.") },
     )
 }
 

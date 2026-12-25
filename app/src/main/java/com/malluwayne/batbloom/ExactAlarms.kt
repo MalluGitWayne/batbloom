@@ -13,7 +13,11 @@ object ExactAlarms {
     /** Wakes the phone at [at]: wall-clock milliseconds, or uptime for a [type] that counts from the last restart. */
     fun set(context: Context, at: Long, pi: PendingIntent, type: Int = AlarmManager.RTC_WAKEUP) {
         val am = context.getSystemService(AlarmManager::class.java)
-        if (allowed(context)) am.setExactAndAllowWhileIdle(type, at, pi) else am.setAndAllowWhileIdle(type, at, pi)
+        try {
+            if (allowed(context)) am.setExactAndAllowWhileIdle(type, at, pi) else am.setAndAllowWhileIdle(type, at, pi)
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(type, at, pi) // the permission was taken away in between
+        }
     }
 
     fun cancel(context: Context, pi: PendingIntent) = context.getSystemService(AlarmManager::class.java).cancel(pi)

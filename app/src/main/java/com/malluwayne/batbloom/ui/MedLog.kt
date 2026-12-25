@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.DoseLogEntity
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedLogEntity
@@ -223,7 +224,7 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
 /** Logs doses due at one time as [at], says so, and offers to put them back as they were. */
 internal fun logDoses(ctx: android.content.Context, changes: List<Pair<DoseItem, String?>>, at: Long) {
     val app = BatbloomApp.instance
-    app.appScope.launch {
+    app.appScope.launch { Trouble.guard(app, Trouble.DOSE) {
         val new = mutableListOf<Long>() // log entries that didn't exist before
         changes.forEach { (i, status) ->
             when (i) {
@@ -239,7 +240,7 @@ internal fun logDoses(ctx: android.content.Context, changes: List<Pair<DoseItem,
             else -> counts.entries.joinToString(", ") { (w, n) -> "$n $w" } // "2 taken, 1 skipped"
         }
         Notice.show(said) {
-            app.appScope.launch {
+            app.appScope.launch { Trouble.guard(app, Trouble.DOSE) {
                 // Also brings the reminder back if the dose is still worth taking.
                 if (new.isNotEmpty()) com.malluwayne.batbloom.meds.MedAlarms.undoAll(ctx, changes[0].first.at, new.toLongArray(), at)
                 changes.forEach { (i, _) ->
@@ -248,9 +249,9 @@ internal fun logDoses(ctx: android.content.Context, changes: List<Pair<DoseItem,
                         is DoseItem.Course -> if (i.log == null) DoseAlarms.undoMark(ctx, i.slot, at) else DoseAlarms.mark(ctx, i.slot, i.log.status, i.log.actedAt)
                     }
                 }
-            }
+            } }
         }
-    }
+    } }
 }
 
 /** Taken / Skipped toggle; tapping the selected one clears it (not logged). */

@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.meds.Frequency
@@ -51,15 +52,15 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     val history by remember(m.id) { app.db.meds().history(m.id, 500) }.collectAsState(emptyList())
     var stockDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val fmt = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a")
 
     fun archive(on: Boolean) {
-        app.appScope.launch { Meds.setArchived(ctx, m, on) }
-        Notice.show("${m.name} " + if (on) "archived" else "is back in your list") { app.appScope.launch { Meds.setArchived(ctx, m, !on) } }
+        app.appScope.launch { Trouble.guard(app, Trouble.MEDICATION) { Meds.setArchived(app, m, on) } }
+        Notice.show("${m.name} " + if (on) "archived" else "is back in your list") { app.appScope.launch { Trouble.guard(app, Trouble.MEDICATION) { Meds.setArchived(app, m, !on) } } }
         onBack()
     }
     var remove by remember { mutableStateOf<com.malluwayne.batbloom.data.MedLogEntity?>(null) }
@@ -68,7 +69,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
             onDismissRequest = { remove = null },
             title = { Text("Remove this entry?") },
             text = { Text("${fmt.format(Instant.ofEpochMilli(l.actedAt).atZone(zone))}, ${MedSchedule.qtyLabel(m, l.quantity)}." + if (m.stock >= 0) " It goes back into your supply." else "") },
-            confirmButton = { TextButton({ remove = null; app.appScope.launch { Meds.undo(ctx, l.id) } }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton({ remove = null; app.appScope.launch { Trouble.guard(app, Trouble.DOSE) { Meds.undo(app, l.id) } } }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ remove = null }) { Text("Cancel") } },
         )
     }
@@ -173,7 +174,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
                     // Empty means "don't track". Something that isn't a number (a lone ".") keeps the dialog open.
                     val v = text.toDoubleOrNull()
                     if (text.isNotBlank() && v == null) return@TextButton
-                    BatbloomApp.instance.appScope.launch { Meds.setStock(ctx, m.id, v ?: -1.0) }
+                    BatbloomApp.instance.run { appScope.launch { Trouble.guard(this@run, Trouble.MEDICATION) { Meds.setStock(this@run, m.id, v ?: -1.0) } } }
                     stockDialog = false
                 }) { Text("Save") }
             },
@@ -184,7 +185,7 @@ internal fun MedDetail(m: MedEntity, modifier: Modifier, onBack: () -> Unit, onE
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete ${m.name}?") },
         text = { Text("This removes the medication and its whole log. Archive it instead to keep the history.") },
-        confirmButton = { TextButton({ BatbloomApp.instance.appScope.launch { Meds.delete(ctx, m.id) }; confirmDelete = false; onBack() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton({ BatbloomApp.instance.run { appScope.launch { Trouble.guard(this@run, Trouble.MEDICATION) { Meds.delete(this@run, m.id) } } }; confirmDelete = false; onBack() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
     )
 }

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -201,13 +202,22 @@ fun SectionCard(title: String? = null, modifier: Modifier = Modifier, content: @
     }
 }
 
-/** Current time, refreshed every [periodMs]. */
+/** Today's date, shared by every screen (see [com.malluwayne.batbloom.Today]). A change of time zone redraws too. */
+@Composable
+fun rememberToday(): java.time.LocalDate {
+    val day by com.malluwayne.batbloom.Today.day.collectAsState()
+    return day.date
+}
+
+/** Current time, refreshed every [periodMs], and at once when the app comes back: its ticks stop while the phone sleeps. */
 @Composable
 fun rememberNow(periodMs: Long = 1000): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(periodMs) {
+    val day by com.malluwayne.batbloom.Today.day.collectAsState()
+    LaunchedEffect(periodMs, rememberResumeCount(), day) {
         while (true) {
             now = System.currentTimeMillis()
+            com.malluwayne.batbloom.Today.refresh()
             delay(periodMs - now % periodMs)
         }
     }

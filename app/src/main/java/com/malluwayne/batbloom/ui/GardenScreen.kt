@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.Nav
 import com.malluwayne.batbloom.data.Status
 import com.malluwayne.batbloom.focus.Rules
@@ -48,7 +49,6 @@ import com.malluwayne.batbloom.plants.PlantArt
 import com.malluwayne.batbloom.plants.PlantCatalog
 import com.malluwayne.batbloom.stats.Stats
 import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
@@ -59,9 +59,9 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
     val sessions by BatbloomApp.instance.repo.sessions.collectAsState(emptyList())
     var filter by rememberSaveable { mutableIntStateOf(0) }
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val shown = remember(sessions, filter, today) {
+    val shown = remember(sessions, filter, today, zone) {
         sessions.filter {
             val d = Stats.dayOf(it.startedAt, zone)
             when (filter) { 1 -> d == today; 2 -> !d.isBefore(weekStart); else -> true }
@@ -80,7 +80,7 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
             onDismissRequest = { confirmClear = null },
             title = { Text("Clear wilted plants?") },
             text = { Text("Removes $n wilted plant${if (n == 1) "" else "s"} from your garden and stats. Your blooms stay.") },
-            confirmButton = { TextButton({ confirmClear = null; scope.launch { repo.clearWilted() } }) { Text("Clear") } },
+            confirmButton = { TextButton({ confirmClear = null; scope.launch { Trouble.guard(BatbloomApp.instance, Trouble.SESSION) { repo.clearWilted() } } }) { Text("Clear") } },
             dismissButton = { TextButton({ confirmClear = null }) { Text("Cancel") } },
         )
     }
@@ -89,7 +89,7 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
             onDismissRequest = { removeOne = null },
             title = { Text("Remove this wilted plant?") },
             text = { Text("It disappears from your garden and stats.") },
-            confirmButton = { TextButton({ removeOne = null; scope.launch { repo.removeWilted(id) } }) { Text("Remove") } },
+            confirmButton = { TextButton({ removeOne = null; scope.launch { Trouble.guard(BatbloomApp.instance, Trouble.SESSION) { repo.removeWilted(id) } } }) { Text("Remove") } },
             dismissButton = { TextButton({ removeOne = null }) { Text("Cancel") } },
         )
     }
@@ -111,7 +111,7 @@ fun GardenScreen(modifier: Modifier, header: @Composable () -> Unit) {
                     val id = s.id; val m = minutes
                     mistake = null
                     scope.launch {
-                        repo.countInterrupted(id, m)
+                        Trouble.guard(BatbloomApp.instance, Trouble.SESSION) { repo.countInterrupted(id, m) }
                         com.malluwayne.batbloom.widget.BloomWidget.refresh(BatbloomApp.instance)
                         com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(BatbloomApp.instance)
                     }
@@ -210,8 +210,9 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
     val app = BatbloomApp.instance
     val prefs = app.prefs
     val zone = ZoneId.systemDefault()
-    val tag by prefs.tag.collectAsState()
-    val subject by prefs.subject.collectAsState()
+    // Starts as what you're focusing on now, but is its own choice: it must not change what the next session is for.
+    var tag by rememberSaveable { mutableStateOf(prefs.tag.value) }
+    var subject by rememberSaveable { mutableStateOf(prefs.subject.value) }
     val plant by prefs.selectedPlant.collectAsState()
     var minutes by remember { mutableIntStateOf(prefs.minutes.value.coerceIn(Rules.MIN_MINUTES, Rules.STOPWATCH_MAX_MINUTES)) }
     var yesterday by remember { mutableStateOf(false) }
@@ -220,7 +221,7 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
     var pickWhat by remember { mutableStateOf(false) }
     val tf = remember { DateTimeFormatter.ofPattern("h:mm a") }
     val what = listOfNotNull(tag, subject.takeIf { tag == com.malluwayne.batbloom.data.Tags.FMGE }).joinToString(" \u00B7 ")
-    val end = LocalDate.now(zone).minusDays(if (yesterday) 1 else 0).atTime(time).atZone(zone).toInstant().toEpochMilli()
+    val end = rememberToday().minusDays(if (yesterday) 1 else 0).atTime(time).atZone(zone).toInstant().toEpochMilli()
     val future = end > System.currentTimeMillis()
 
     Sheet("Add a session", onClose, "Add $minutes min", onDone = {
@@ -228,7 +229,7 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
         if (!future) {
             val m = minutes; val t = tag; val sub = subject.takeIf { tag == com.malluwayne.batbloom.data.Tags.FMGE }; val p = plant
             app.appScope.launch {
-                app.repo.addPastSession(end, m, t, sub, p)
+                Trouble.guard(app, Trouble.SESSION) { app.repo.addPastSession(end, m, t, sub, p) } ?: return@launch
                 Notice.show("$m min added to your garden")
                 com.malluwayne.batbloom.widget.BloomWidget.refresh(app)
                 com.malluwayne.batbloom.quit.DoseAlarms.checkBadges(app)
@@ -249,6 +250,6 @@ fun AddPastSessionSheet(onClose: () -> Unit) {
         }
         if (future) Text("That time hasn't come yet today.", color = MaterialTheme.colorScheme.error, fontSize = Type.small)
     }
-    if (pickWhat) FocusOnSheet { pickWhat = false }
+    if (pickWhat) FocusOnSheet(tag, subject, { tag = it }, { subject = it }) { pickWhat = false }
     if (pickTime) TimeDialog(time, { pickTime = false }) { time = it }
 }

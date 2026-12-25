@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
 import com.malluwayne.batbloom.focus.Rules
 import com.malluwayne.batbloom.stats.Stats
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
 
@@ -33,9 +32,9 @@ fun StatsScreen(modifier: Modifier, header: @Composable () -> Unit) {
     val sessions by app.repo.sessions.collectAsState(emptyList())
     var month by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
-    val s = remember(sessions, today) { Stats.compute(sessions, today, zone) }
-    val p = remember(sessions, today, month) { com.malluwayne.batbloom.stats.Periods.summary(sessions, today, zone, if (month) 30 else 7) }
+    val today = rememberToday()
+    val s = remember(sessions, today, zone) { Stats.compute(sessions, today, zone) }
+    val p = remember(sessions, today, zone, month) { com.malluwayne.batbloom.stats.Periods.summary(sessions, today, zone, if (month) 30 else 7) }
     val periodName = if (month) "30 days" else "7 days"
 
     Page(modifier, gap = Space.m) {

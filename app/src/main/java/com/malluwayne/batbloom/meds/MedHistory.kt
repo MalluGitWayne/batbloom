@@ -49,9 +49,9 @@ object MedHistory {
             )
         }
         val courseEntries = course.mapNotNull { d ->
-            // Keys look like "2026-11-21-AM".
+            // Keys look like "2026-01-31-AM".
             val date = runCatching { LocalDate.parse(d.key.take(10)) }.getOrNull() ?: return@mapNotNull null
-            val time = if (d.key.endsWith("AM")) schedule.amTime else schedule.pmTime
+            val time = schedule.timeFor(date, d.key.endsWith("AM"))
             HistoryEntry(
                 null, VARENICLINE,
                 "${Doses.formatMg(d.mg)} · ${Doses.formatTablets(d.tablets)} · day ${d.day}",
@@ -83,7 +83,7 @@ object MedHistory {
         } else emptyList()
         val courseTaken = entries.filter { it.medId == null && it.status == DoseStatus.TAKEN }.map { it.scheduled }.toSet()
         val taken = doses.count { logs.taken(it) } +
-            course.count { it.date.atTime(if (it.morning) schedule.amTime else schedule.pmTime) in courseTaken }
+            course.count { it.date.atTime(schedule.timeFor(it.date, it.morning)) in courseTaken }
         return taken to (doses.size + course.size)
     }
 

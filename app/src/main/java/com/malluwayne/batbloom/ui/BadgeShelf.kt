@@ -68,7 +68,7 @@ private fun rememberAchievements(
     earnedAt: Map<String, Long>, schedule: DoseSchedule, quit: LocalDate?, sessions: List<SessionEntity>, doses: List<DoseLogEntity>,
 ): AchievementState {
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = rememberToday()
     val app = BatbloomApp.instance
     val mcqTotal by app.prefs.mcqTotal.collectAsState()
     val tests by app.prefs.mockTests.collectAsState()
@@ -76,7 +76,7 @@ private fun rememberAchievements(
     val extra by androidx.compose.runtime.produceState(Badges.Extra(), earnedAt, mcqTotal, tests, breathing, today) {
         value = app.repo.extraFacts(app.prefs, today)
     }
-    return remember(earnedAt, schedule, quit, sessions, doses, today, extra) {
+    return remember(earnedAt, schedule, quit, sessions, doses, today, zone, extra) {
         val st = Stats.compute(sessions, today, zone)
         val taken = doses.filter { it.status == DoseStatus.TAKEN }.map { it.key }.toSet()
         AchievementState(

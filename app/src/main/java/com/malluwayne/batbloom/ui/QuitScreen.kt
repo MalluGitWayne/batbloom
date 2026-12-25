@@ -70,7 +70,7 @@ fun QuitScreen(modifier: Modifier) {
     val nowMs = rememberNow(30_000)
     val zone = ZoneId.systemDefault()
     val now = Instant.ofEpochMilli(nowMs).atZone(zone)
-    val today = now.toLocalDate()
+    val today = rememberToday()
     val scroll = rememberScrollState()
     var breathe by remember { mutableStateOf(false) }
     val askBreathe by com.malluwayne.batbloom.Nav.breathe.collectAsState()

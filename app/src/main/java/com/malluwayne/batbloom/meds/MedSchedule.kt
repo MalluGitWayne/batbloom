@@ -145,6 +145,20 @@ object MedSchedule {
             .filter { !it.isAfter(now) && !now.isAfter(it.plusHours(hours)) }
             .distinct().sorted()
 
+    /** The doses of [date] whose time was changed by editing [old] into [new]: (time before, time now). An added or removed one isn't moved. */
+    fun movedDoses(old: MedEntity, new: MedEntity, date: LocalDate): List<Pair<LocalDateTime, LocalDateTime>> {
+        val before = dosesOn(listOf(old), date).map { it.at }
+        val after = dosesOn(listOf(new), date).map { it.at }
+        return (before - after.toSet()).sorted().zip((after - before.toSet()).sorted())
+    }
+
+    /** Every scheduled time from [first] up to [now], both included. */
+    fun timesBetween(meds: List<MedEntity>, first: LocalDateTime, now: LocalDateTime): List<LocalDateTime> =
+        generateSequence(first.toLocalDate()) { it.plusDays(1) }.takeWhile { !it.isAfter(now.toLocalDate()) }
+            .flatMap { d -> dosesOn(meds, d).map { it.at } }
+            .filter { !it.isBefore(first) && !it.isAfter(now) }
+            .distinct().sorted().toList()
+
     private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
 
     fun summary(m: MedEntity): String {
@@ -265,8 +279,11 @@ object StockShort {
         sp(c).edit { if (short > 1e-9) putFloat(key, short.toFloat()) else remove(key) }
     }
 
-    /** Forgets every note: after a restore the log ids belong to the backup, not to these notes. */
-    fun clear(c: android.content.Context) = sp(c).edit { clear() }
+    /**
+     * Forgets every note: after a restore the log ids belong to the backup, not to these notes. On disk at once, as
+     * the app restarts right after it.
+     */
+    fun clear(c: android.content.Context) = sp(c).edit(commit = true) { clear() }
 
     fun take(c: android.content.Context, key: String): Double {
         val v = sp(c).getFloat(key, 0f).toDouble()

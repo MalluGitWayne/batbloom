@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.malluwayne.batbloom.BatbloomApp
+import com.malluwayne.batbloom.Trouble
 import com.malluwayne.batbloom.data.DoseStatus
 import com.malluwayne.batbloom.data.MedEntity
 import com.malluwayne.batbloom.meds.Frequency
@@ -54,9 +55,9 @@ fun MedsScreen(modifier: Modifier) {
     val zone = ZoneId.systemDefault()
     val nowMs = rememberNow(30_000)
     val now = Instant.ofEpochMilli(nowMs).atZone(zone)
-    val today = now.toLocalDate()
+    val today = rememberToday()
     val meds by remember { dao.all() }.collectAsState(emptyList())
-    val since = remember(today) { today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli() }
+    val since = remember(today, zone) { today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli() }
     val logs by remember(today) { dao.logsSince(since, today.minusDays(6).toString()) }.collectAsState(emptyList())
     val schedule by app.prefs.schedule.collectAsState()
     val courseLogs by app.repo.doses.collectAsState(emptyList())
@@ -130,10 +131,10 @@ fun MedsScreen(modifier: Modifier) {
         schedule.slotsOn(d).forEach { s -> add(DoseItem.Course(s, schedule.timeOf(s, zone).toLocalDateTime(), courseByKey[s.key])) }
     }.sortedBy { it.at }
     // Recomputed only when the data or the day changes, not on every clock tick.
-    val items = remember(meds, logs, courseLogs, schedule, today) { itemsOn(today) }
-    val yesterdayOpen = remember(meds, logs, courseLogs, schedule, today) { itemsOn(today.minusDays(1)).filter { it.open } }
+    val items = remember(meds, logs, courseLogs, schedule, today, zone) { itemsOn(today) }
+    val yesterdayOpen = remember(meds, logs, courseLogs, schedule, today, zone) { itemsOn(today.minusDays(1)).filter { it.open } }
     val allItems = (yesterdayOpen + items).associateBy { it.key }
-    val week = remember(meds, logs, courseLogs, schedule, today) {
+    val week = remember(meds, logs, courseLogs, schedule, today, zone) {
         (6 downTo 0).map { today.minusDays(it.toLong()) }.map { d -> itemsOn(d).let { l -> DayDoses(d, l.size, l.count { it.status == DoseStatus.TAKEN }) } }
     }
     val asNeeded = meds.filter { Frequency.of(it.frequency) == Frequency.AsNeeded && MedSchedule.isActive(it, today) }
@@ -289,8 +290,8 @@ fun MedsScreen(modifier: Modifier) {
     askLog?.let { m ->
         LogAsNeededSheet(m, onClose = { askLog = null }) { qty ->
             app.appScope.launch {
-                val id = Meds.logAsNeeded(ctx, m, qty)
-                Notice.show("${m.name} logged, ${MedSchedule.qtyLabel(m, qty)}") { app.appScope.launch { Meds.undo(ctx, id) } }
+                val id = Trouble.guard(app, Trouble.DOSE) { Meds.logAsNeeded(app, m, qty) } ?: return@launch
+                Notice.show("${m.name} logged, ${MedSchedule.qtyLabel(m, qty)}") { app.appScope.launch { Trouble.guard(app, Trouble.DOSE) { Meds.undo(app, id) } } }
             }
         }
     }

@@ -58,10 +58,10 @@ Kotlin and Jetpack Compose, minSdk 26, AGP 9.2, Room through KSP. GitHub runs th
 
 ## Publish a new version
 
-1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Run `./release.sh "What changed"` in Git Bash.
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and merge and push everything to `main`.
+2. Start an emulator and run `EMULATOR=emulator-5554 ./release.sh "What changed"` in Git Bash (`SKIP_UI_TESTS=1` instead publishes without the screen tests).
 
-This runs the tests, builds the signed app and creates the GitHub release. On the phone, Settings › Updates then offers it: it downloads the APK, checks that it's signed with Batbloom's key and installs it.
+It stops, with the reason, when something isn't pushed, the version isn't new or the signing key is missing. Otherwise it runs the tests, builds the signed app and creates the GitHub release. On the phone, Settings › Updates then offers it: it downloads the APK, checks that it's signed with Batbloom's key and installs it.
 
 The signing key lives outside the repo in `~/.batbloom/` and `~/.gradle/gradle.properties`. Keep a copy of both somewhere safe: without them, updates can't be installed over the existing app.
 
@@ -73,5 +73,5 @@ The signing key lives outside the repo in `~/.batbloom/` and `~/.gradle/gradle.p
 | Plants don't wilt when you leave | Turn on leave detection (Settings › Permissions › Usage access). |
 | The weekly backup failed | Settings › Backup › Folder: choose the folder again. |
 | "This backup file is damaged" | Nothing was changed. Restore an older copy. |
-| "App not installed" | The APK is signed with another key, such as a debug build. Make a backup before you uninstall anything. |
+| "App not installed" | The APK is signed with another key, such as a debug build. Uninstalling Batbloom deletes all its data: save a backup outside the app first (Settings › Backup › Share), then uninstall. |
 | `SDK location not found` when building | Set `ANDROID_HOME` to the SDK folder, or open the project once in Android Studio. |

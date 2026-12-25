@@ -80,9 +80,23 @@ class AllowPolicy(
     private val ownPackage: String,
     private val systemAllowed: Set<String>,
     private val userAllowed: Set<String>,
+    /** Pages of Android that Batbloom opens itself (choosing a file, sharing): fine only when reached from Batbloom. */
+    private val helpers: Set<String> = emptySet(),
 ) {
-    fun isAllowed(pkg: String): Boolean =
-        pkg == ownPackage || pkg in systemAllowed || pkg in userAllowed
+    /** [from]: the app that was on screen before [pkg], helper pages left out. */
+    fun isAllowed(pkg: String, from: String? = null): Boolean =
+        pkg == ownPackage || pkg in systemAllowed || pkg in userAllowed || (pkg in helpers && from == ownPackage)
+}
+
+/** Which app is on screen, and which one it was opened from (pages in [helpers] don't count as one). */
+class Trail(var current: String, private val helpers: Set<String> = emptySet()) {
+    var from: String? = null
+        private set
+
+    fun moved(to: String) {
+        if (to != current && current !in helpers) from = current
+        current = to
+    }
 }
 
 sealed interface Verdict {
@@ -93,13 +107,14 @@ sealed interface Verdict {
 
 /**
  * Leaving for a non-allowed app starts a grace period; coming back (or going to an allowed app) within it
- * cancels the warning, otherwise the session fails. Screen off never counts as leaving.
+ * cancels the warning, otherwise the session fails. Screen off never counts as leaving, and neither does anything over
+ * the lock screen (an alarm, a call): no other app can be opened there. Once unlocked, the app on screen counts again.
  */
 class LeaveGuard(private val graceMs: Long = Rules.GRACE_MS) {
     private var awaySince: Long? = null
 
-    fun update(foreground: String?, allowed: Boolean, interactive: Boolean, now: Long): Verdict {
-        if (!interactive || foreground == null || allowed) {
+    fun update(foreground: String?, allowed: Boolean, interactive: Boolean, now: Long, locked: Boolean = false): Verdict {
+        if (!interactive || locked || foreground == null || allowed) {
             awaySince = null
             return Verdict.Ok
         }

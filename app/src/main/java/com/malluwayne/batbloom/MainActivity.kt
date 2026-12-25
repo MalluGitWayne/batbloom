@@ -54,18 +54,25 @@ class MainActivity : ComponentActivity() {
             BatbloomTheme(palette) { AppRoot() }
         }
         Updates.load(this)
-        lifecycleScope.launch { Updates.dailyCheck(this@MainActivity) }
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.malluwayne.batbloom.data.AutoBackup.runIfDue(this@MainActivity) }
+        lifecycleScope.launch { Trouble.guard(applicationContext, null) { Updates.dailyCheck(applicationContext) } }
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { Trouble.guard(applicationContext, Trouble.BACKUP) { com.malluwayne.batbloom.data.AutoBackup.runIfDue(applicationContext) } }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.malluwayne.batbloom.quit.DoseAlarms.remindMissed(applicationContext)
-            com.malluwayne.batbloom.meds.MedAlarms.remindMissed(applicationContext)
+            Trouble.guard(applicationContext, Trouble.REMINDER) { com.malluwayne.batbloom.quit.DoseAlarms.remindAndSetNext(applicationContext) }
+            Trouble.guard(applicationContext, Trouble.REMINDER) { com.malluwayne.batbloom.meds.MedAlarms.scheduleNext(applicationContext) }
         }
         // Closed mid-session and reopened within a few minutes: the session carries on.
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.malluwayne.batbloom.focus.LiveSessions.settle(this@MainActivity, canResume = true) }
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            Trouble.guard(applicationContext, Trouble.SESSION) { com.malluwayne.batbloom.focus.LiveSessions.settle(applicationContext, canResume = true) }
+        }
         // Only a fresh launch acts on its intent. When Android rebuilds the activity (after the app was closed in
         // the background) or it's reopened from Recents, the old "start focus" intent comes back: ignore it.
         val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (savedInstanceState == null && !fromHistory) handle(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Today.refresh()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -238,6 +245,7 @@ private fun AppRoot() {
     BackHandler(enabled = tab != Tab.Home.ordinal) { Nav.tab.value = Tab.Home.ordinal }
     InstallConfirmLauncher()
     NotificationAsk()
+    com.malluwayne.batbloom.ui.MissingDatesAsk()
     com.malluwayne.batbloom.ui.AchievementCelebrations()
     // While a plant grows, the Focus tab shows only the session. Back still leads to Home and the other tabs.
     val session by FocusEngine.state.collectAsState()

@@ -79,6 +79,7 @@ object DoseAlarms {
      */
     suspend fun remindAndSetNext(context: Context, now: ZonedDateTime = ZonedDateTime.now()) = MissedDoses.lock.withLock {
         Trouble.guard(context, Trouble.REMINDER) { remindOverdue(context, now) }
+        Trouble.guard(context, Trouble.REMINDER) { restoreLater(context, now) }
         Trouble.guard(context, Trouble.REMINDER) { setNext(context, now) }
         Unit
     }
@@ -101,18 +102,25 @@ object DoseAlarms {
         MissedDoses.Dose(s.timeOf(slot, zone).toLocalDateTime(), "Varenicline ${Doses.formatMg(slot.mg)}")
 
     /**
-     * An alarm for dose [slot] went off again: a follow-up or a snooze. If the clock has moved on so far that the advice
-     * is to skip it, it's noted as missed instead of asking you to take it.
+     * An alarm for dose [slot] went off again: a follow-up or a snooze. However late it is by now, the reminder comes back
+     * with its date; close to the next dose it says so ([notifyDose]).
      */
-    suspend fun remindLater(context: Context, slot: DoseSlot) {
-        val a = app(context)
-        val s = a.prefs.schedule.value
-        if (!a.prefs.reminders.value || a.repo.doseStatus(slot.key) != null) return
-        val now = ZonedDateTime.now()
-        if (s.tooLate(slot, now, a.prefs.closeHours.value)) {
-            cancelDoseNotification(context, slot.key)
-            MissedDoses.tell(context, listOf(missed(slot, s, now.zone)))
-        } else notifyDose(context, slot)
+    suspend fun remindLater(context: Context, slot: DoseSlot, now: ZonedDateTime = ZonedDateTime.now()) {
+        if (app(context).repo.doseStatus(slot.key) == null) notifyDose(context, slot, now) else ReminderLog.course(context).setLater(slot.key, null)
+    }
+
+    /** Sets put-off reminders again: a restart of the phone or a forced stop takes their alarms away. */
+    private suspend fun restoreLater(context: Context, now: ZonedDateTime) {
+        val log = ReminderLog.course(context)
+        log.later().forEach { (key, at) ->
+            val slot = slotFor(context, key)
+            when {
+                slot == null || !app(context).prefs.reminders.value || app(context).repo.doseStatus(key) != null -> log.setLater(key, null)
+                // Well past: its alarm was lost. (Only just past, it's being delivered right now.)
+                at < now.toInstant().toEpochMilli() - 60_000 -> notifyDose(context, slot, now)
+                else -> ExactAlarms.set(context, at, againPi(context, key))
+            }
+        }
     }
 
     private fun setNext(context: Context, now: ZonedDateTime) {
@@ -134,6 +142,7 @@ object DoseAlarms {
         if (!on) listOf(today.minusDays(1), today).flatMap { prefs.schedule.value.slotsOn(it) }.forEach {
             cancelDoseNotification(context, it.key)
             ExactAlarms.cancel(context, againPi(context, it.key))
+            ReminderLog.course(context).setLater(it.key, null)
         }
         prefs.setCourseOn(on)
         if (on) com.malluwayne.batbloom.Nav.wantNotifications(context)
@@ -170,7 +179,8 @@ object DoseAlarms {
     fun isShowing(context: Context, id: Int): Boolean =
         context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == id }
 
-    fun notifyDose(context: Context, slot: DoseSlot) {
+    fun notifyDose(context: Context, slot: DoseSlot, now: ZonedDateTime = ZonedDateTime.now()) {
+        ReminderLog.course(context).setLater(slot.key, null) // it's here
         val prefs = app(context).prefs
         // A follow-up or snooze set before reminders were switched off still arrives: ignore it.
         if (!prefs.reminders.value) return
@@ -183,15 +193,19 @@ object DoseAlarms {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val rc = slot.key.hashCode()
+        val due = s.timeOf(slot, now.zone).toLocalDateTime()
+        // Put off until close to the next dose, or past it: both reminders stay, and this one warns against taking both.
+        val next = s.slotsFrom(slot.date).map { s.timeOf(it, now.zone).toLocalDateTime() }.firstOrNull { it.isAfter(due) }
+        val late = if (next != null && s.tooLate(slot, now, prefs.closeHours.value)) "Due ${MissedDoses.stamp(due)}. Your next dose is ${MissedDoses.stamp(next)}: this late, the advice is to skip this one. Never take both together." else null
         val n = NotificationCompat.Builder(context, CH_DOSES)
             .setSmallIcon(R.drawable.ic_stat_bloom)
-            .setContentTitle("Varenicline ${Doses.formatMg(slot.mg)}: ${slot.label.lowercase()} dose" + MissedDoses.dayNote(slot.date))
-            .setSubText(MissedDoses.stamp(s.timeOf(slot, ZoneId.systemDefault()).toLocalDateTime()))
+            .setContentTitle("Varenicline ${Doses.formatMg(slot.mg)}: ${slot.label.lowercase()} dose" + MissedDoses.dayNote(slot.date, now.toLocalDate()))
+            .setSubText(MissedDoses.stamp(due))
             .addExtras(android.os.Bundle().apply { putLong(MissedDoses.EXTRA_DUE, s.timeOf(slot, ZoneId.systemDefault()).toInstant().toEpochMilli()) })
-            .setContentText("Day ${slot.day} of ${s.courseDays} · ${Doses.formatTablets(tablets)} of ${Doses.formatMg(strength)}")
+            .setContentText(late ?: "Day ${slot.day} of ${s.courseDays} · ${Doses.formatTablets(tablets)} of ${Doses.formatMg(strength)}")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "Day ${slot.day} of ${s.courseDays}: ${Doses.formatTablets(tablets)} of ${Doses.formatMg(strength)}. " +
+                    late ?: "Day ${slot.day} of ${s.courseDays}: ${Doses.formatTablets(tablets)} of ${Doses.formatMg(strength)}. " +
                         "Take it after food with a full glass of water.",
                 ),
             )
@@ -205,7 +219,7 @@ object DoseAlarms {
             .setDeleteIntent(receiverIntent(context, ACTION_DISMISSED, slot.key, rc + 4))
             .build()
         com.malluwayne.batbloom.Notify.post(context, notifId(slot.key), n)
-        remindAgain(context, slot, 30)
+        remindAgain(context, slot, 30, now)
     }
 
     /** The one pending "remind me again" alarm for a dose: a follow-up, a snooze or after a swipe. */
@@ -215,24 +229,35 @@ object DoseAlarms {
      * Reminds again about [slot] in [minutes] while it's still worth taking: within 3 hours of its time and not so
      * late that the next dose is close (then the advice is to skip it, never double up).
      */
-    fun remindAgain(context: Context, slot: DoseSlot, minutes: Long, windowHours: Long = 3) {
+    private fun remindAgain(context: Context, slot: DoseSlot, minutes: Long, now: ZonedDateTime) {
         val prefs = app(context).prefs
         val s = prefs.schedule.value
-        val zone = java.time.ZoneId.systemDefault()
-        val due = s.timeOf(slot, zone)
-        val next = s.slotsFrom(slot.date).map { s.timeOf(it, zone) }.firstOrNull { it.isAfter(due) }
-        val at = Doses.remindAgainAt(due, ZonedDateTime.now(zone), minutes, next, prefs.closeHours.value, windowHours) ?: return
+        val due = s.timeOf(slot, now.zone)
+        val next = s.slotsFrom(slot.date).map { s.timeOf(it, now.zone) }.firstOrNull { it.isAfter(due) }
+        val at = Doses.remindAgainAt(due, now, minutes, next, prefs.closeHours.value) ?: return
         ExactAlarms.set(context, at.toInstant().toEpochMilli(), againPi(context, slot.key))
+    }
+
+    /** Swiped away: not a "no", just "later", up to 3 hours after the dose time. */
+    fun swiped(context: Context, slot: DoseSlot, now: ZonedDateTime = ZonedDateTime.now()) {
+        val due = app(context).prefs.schedule.value.timeOf(slot, now.zone)
+        if (Doses.remindAgainAt(due, now, app(context).prefs.snoozeMinutes.value.toLong()) != null) putOff(context, slot, now)
+    }
+
+    /** The reminder comes back in the snooze time, however close the next dose is, unless this one is logged first. */
+    fun putOff(context: Context, slot: DoseSlot, now: ZonedDateTime = ZonedDateTime.now()) {
+        val at = now.plusMinutes(app(context).prefs.snoozeMinutes.value.toLong()).toInstant().toEpochMilli()
+        ReminderLog.course(context).setLater(slot.key, at)
+        ExactAlarms.set(context, at, againPi(context, slot.key))
     }
 
     private fun notifId(key: String) = 100_000 + (key.hashCode() and 0xFFFF)
 
     fun cancelDoseNotification(context: Context, key: String) = NotificationManagerCompat.from(context).cancel(notifId(key))
 
-    fun snooze(context: Context, key: String) {
+    fun snooze(context: Context, key: String, now: ZonedDateTime = ZonedDateTime.now()) {
+        slotFor(context, key)?.let { putOff(context, it, now) } // first set, then taken away
         cancelDoseNotification(context, key)
-        val slot = slotFor(context, key) ?: return
-        remindAgain(context, slot, app(context).prefs.snoozeMinutes.value.toLong(), windowHours = 24)
     }
 
     /** Logs a dose (from the notification or the app), updates the stock and warns if it is running low. */
@@ -277,6 +302,7 @@ object DoseAlarms {
         if (status != null) {
             cancelDoseNotification(context, slot.key)
             ExactAlarms.cancel(context, againPi(context, slot.key))
+            ReminderLog.course(context).setLater(slot.key, null)
         }
         checkStock(context)
         com.malluwayne.batbloom.widget.BloomWidget.refresh(context)
@@ -368,7 +394,7 @@ class DoseReceiver : BroadcastReceiver() {
                     DoseAlarms.ACTION_UNDO -> slot?.let { Trouble.guard(context, Trouble.DOSE) { DoseAlarms.undoMark(context, it, intent.getLongExtra(DoseAlarms.EXTRA_TIME, 0)) } }
                     DoseAlarms.ACTION_SNOOZE -> key?.let { Trouble.guard(context, Trouble.REMINDER) { DoseAlarms.snooze(context, it) } }
                     // Swiped away: not a "no", just "later".
-                    DoseAlarms.ACTION_DISMISSED -> slot?.let { Trouble.guard(context, Trouble.REMINDER) { if (app.repo.doseStatus(it.key) == null) DoseAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) } }
+                    DoseAlarms.ACTION_DISMISSED -> slot?.let { Trouble.guard(context, Trouble.REMINDER) { if (app.repo.doseStatus(it.key) == null) DoseAlarms.swiped(context, it) } }
                 }
             } finally {
                 pending.finish()

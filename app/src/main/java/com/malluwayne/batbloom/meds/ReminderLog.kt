@@ -17,9 +17,21 @@ class ReminderLog(context: Context, private val name: String) {
     /** The dose the next alarm is (or was) for. */
     fun awaited(): String? = sp.getString("$name.key", null)
 
+    /** Reminders put off until later (dose to when), kept so that a restart of the phone can't lose them. */
+    fun later(): Map<String, Long> = synchronized(LOCK) {
+        sp.getStringSet("$name.later", null).orEmpty().mapNotNull { e -> e.substringAfter('|').toLongOrNull()?.let { e.substringBefore('|') to it } }.toMap()
+    }
+
+    /** Dose [key] is reminded about again at [at]; null when that has come, or the dose is logged. */
+    fun setLater(key: String, at: Long?) = synchronized(LOCK) {
+        val all = later()
+        if (at != null || key in all) sp.edit { putStringSet("$name.later", (if (at == null) all - key else all + (key to at)).map { "${it.key}|${it.value}" }.toSet()) }
+    }
+
     fun clear() = set(null)
 
     companion object {
+        private val LOCK = Any()
         fun meds(c: Context) = ReminderLog(c, "meds")
         fun course(c: Context) = ReminderLog(c, "course")
     }

@@ -297,6 +297,60 @@ class MedLoggingTest {
         }
     }
 
+    /** Snoozed close to the next dose: both reminders stay, each with its date, also over midnight and after a clock jump. */
+    @Test fun snoozingNearTheNextDoseLosesNeitherReminder() = runBlocking {
+        val course = app.prefs.schedule.value
+        val log = com.malluwayne.batbloom.meds.ReminderLog.course(ctx)
+        val zone = java.time.ZoneId.systemDefault()
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        fun shown(part: String, day: LocalDate) = nm.activeNotifications.map { it.notification.extras }.firstOrNull {
+            "$part dose" in "${it.getString("android.title")}" && it.getCharSequence("android.subText").toString().startsWith(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM").format(day))
+        }
+        suspend fun check(first: DoseSlot, second: DoseSlot, at: LocalDateTime) {
+            val now = at.atZone(zone)
+            clearAll(); log.set(first.key)
+            DoseAlarms.notifyDose(ctx, first, now)
+            val part = first.label.lowercase()
+            waitUntil { shown(part, first.date) != null }
+            DoseAlarms.snooze(ctx, first.key, now)
+            waitUntil { shown(part, first.date) == null }
+            val again = log.later()[first.key]
+            assertEquals("it's set to come back", now.plusMinutes(app.prefs.snoozeMinutes.value.toLong()).toInstant().toEpochMilli(), again)
+            // The next dose comes due meanwhile, then the snoozed one returns.
+            log.set(second.key)
+            DoseAlarms.remindAndSetNext(ctx, app.prefs.schedule.value.timeOf(second, zone).plusSeconds(1))
+            waitUntil { shown(second.label.lowercase(), second.date) != null }
+            DoseAlarms.remindLater(ctx, first, app.prefs.schedule.value.timeOf(second, zone).plusMinutes(5))
+            waitUntil { shown(part, first.date) != null && shown(second.label.lowercase(), second.date) != null }
+            assertTrue("it warns", "Never take both together" in "${shown(part, first.date)!!.getCharSequence("android.bigText")}")
+            assertEquals("nothing is logged", null to null, app.repo.doseStatus(first.key) to app.repo.doseStatus(second.key))
+        }
+        val far = today.plusDays(3)
+        try {
+            app.prefs.setSchedule(com.malluwayne.batbloom.quit.DoseSchedule(today, mg = List(3) { 1.0 to 1.0 }))
+            fun slots(d: LocalDate) = app.prefs.schedule.value.slotsOn(d)
+            check(slots(far)[0], slots(far)[1], far.atTime(19, 55)) // the morning dose, five minutes before the evening one
+            // Over midnight: 11:50 PM, with the next dose at 0:10.
+            app.prefs.setSchedule(app.prefs.schedule.value.copy(amTime = LocalTime.of(0, 10), pmTime = LocalTime.of(22, 0)))
+            check(slots(far)[1], slots(far.plusDays(1))[0], far.atTime(23, 50))
+            // The clock jumps ten days while one is snoozed, or the phone was off: it isn't forgotten.
+            clearAll(); val s = slots(far)[1]
+            log.set(null); DoseAlarms.snooze(ctx, s.key, far.atTime(23, 50).atZone(zone))
+            DoseAlarms.remindAndSetNext(ctx, far.plusDays(10).atTime(9, 0).atZone(zone))
+            waitUntil { shown("evening", far) != null }
+            assertTrue(log.later().isEmpty())
+            // Logged meanwhile: it stays away. (Skipped by hand here, never by itself.)
+            DoseAlarms.snooze(ctx, s.key, far.atTime(23, 50).atZone(zone)); DoseAlarms.mark(ctx, s, DoseStatus.SKIPPED)
+            assertTrue(log.later().isEmpty())
+            DoseAlarms.remindLater(ctx, s); Thread.sleep(400)
+            assertTrue(shown("evening", far) == null)
+            DoseAlarms.mark(ctx, s, null)
+        } finally {
+            log.later().keys.forEach { log.setLater(it, null) }
+            app.prefs.setSchedule(course); log.clear(); DoseAlarms.remindAndSetNext(ctx)
+        }
+    }
+
     /** The shared file holds every dose, also those from before the 90 days the page starts with. */
     @Test fun sharingTheHistoryLeavesNothingOut() = runBlocking {
         add(times = "08:00*1")

@@ -17,7 +17,7 @@ import com.malluwayne.batbloom.data.DoseStatus
  */
 object LoggedNote {
     private const val CHANNEL = "logged"
-    private const val ID = 3997
+    private const val ID = 3996 // its own: 3997 is the note about missed doses, which must not be replaced
     private const val STAYS_MS = 10 * 60_000L
 
     fun show(c: Context, what: String, status: String, undo: Intent) {

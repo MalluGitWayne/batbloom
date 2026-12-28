@@ -297,6 +297,25 @@ class MedLoggingTest {
         }
     }
 
+    /** Logging a dose, or undoing it, leaves the note about missed doses where it is; and a new note leaves the Undo. */
+    @Test fun loggingADoseKeepsTheNoteAboutMissedOnes() = runBlocking {
+        val missed = com.malluwayne.batbloom.meds.MissedDoses
+        fun dose(daysAgo: Long) = com.malluwayne.batbloom.meds.MissedDoses.Dose(today.minusDays(daysAgo).atTime(8, 0), "Other med")
+        add()
+        clearAll()
+        missed.tell(ctx, listOf(dose(1)))
+        waitUntil { note() != null }
+        MedAlarms.markAll(ctx, dose().at, DoseStatus.TAKEN)
+        waitUntil { showing("Test med logged as taken") }
+        assertTrue("the note about the missed dose is gone", note() != null)
+        missed.tell(ctx, listOf(dose(2)))
+        waitUntil { note()?.getString("android.title") == "2 doses passed without a reminder" }
+        assertTrue("Undo is gone", showing("Test med logged as taken"))
+        tapUndo("Test med logged as taken")
+        waitUntil { !showing("logged as taken") }
+        assertEquals("2 doses passed without a reminder", note()?.getString("android.title"))
+    }
+
     /** 8 PM moved to 6 PM at 7 PM: no alarm comes for 6 PM any more, so the reminder shows right away. */
     @Test fun movingADoseToATimeAlreadyPastRemindsAtOnce() = runBlocking {
         val log = com.malluwayne.batbloom.meds.ReminderLog.meds(ctx)

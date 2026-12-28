@@ -174,6 +174,7 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
     var whenMode by remember { mutableStateOf(if (sameDay) "now" else "scheduled") }
     var custom by remember { mutableStateOf<ZonedDateTime?>(null) }
     var pickTime by remember { mutableStateOf(false) }
+    var stillToCome by remember { mutableStateOf<LocalTime?>(null) } // picked, but not a time it can have been taken
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun at() = when (whenMode) { "scheduled" -> scheduled; "custom" -> custom ?: now; else -> now }.toInstant().toEpochMilli()
     // Already logged and unchanged: keeps its time unless a time was picked on purpose.
@@ -210,19 +211,27 @@ internal fun LogSheet(group: List<DoseItem>, now: ZonedDateTime, onClose: () -> 
         if (group.any { it.open }) TextButton({ group.forEach { choice[it.key] = DoseStatus.SKIPPED } }) { Text("Skip all") }
         Text("Taken at", color = Muted, fontSize = Type.small, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip("Now", whenMode == "now") { whenMode = "now" }
-            ChoiceChip(timeFmt.format(scheduled), whenMode == "scheduled") { whenMode = "scheduled" }
+            ChoiceChip("Now", whenMode == "now") { whenMode = "now"; stillToCome = null }
+            // Before its time a dose can only be taken early.
+            if (!scheduled.isAfter(now)) ChoiceChip(timeFmt.format(scheduled), whenMode == "scheduled") { whenMode = "scheduled"; stillToCome = null }
             ChoiceChip(if (whenMode == "custom" && custom != null) timeFmt.format(custom!!) else "Other…", whenMode == "custom") { pickTime = true }
         }
+        // Taken on another day than the dose's own: say which.
+        custom?.takeIf { whenMode == "custom" && it.toLocalDate() != scheduled.toLocalDate() }?.let {
+            Text("That's ${com.malluwayne.batbloom.meds.MissedDoses.stamp(it.toLocalDateTime())}.", color = Muted, fontSize = Type.small)
+        }
+        stillToCome?.let { Text("${timeFmt.format(it)} is still to come, so it can't be used.", color = Late, fontSize = Type.small) }
     }
     if (pickTime) TimeDialog((custom ?: now).toLocalTime(), { pickTime = false }) {
         custom = Doses.takenAt(scheduled, it, ZonedDateTime.now(zone))
-        whenMode = "custom"
+        whenMode = if (custom == null) "now" else "custom"
+        stillToCome = if (custom == null) it else null
     }
 }
 
-/** Logs doses due at one time as [at], says so, and offers to put them back as they were. */
+/** Logs doses due at one time as [at] (now, if that's still to come), says so, and offers to put them back as they were. */
 internal fun logDoses(ctx: android.content.Context, changes: List<Pair<DoseItem, String?>>, at: Long) {
+    @Suppress("NAME_SHADOWING") val at = minOf(at, System.currentTimeMillis())
     val app = BatbloomApp.instance
     app.appScope.launch { Trouble.guard(app, Trouble.DOSE) {
         val new = mutableListOf<Long>() // log entries that didn't exist before

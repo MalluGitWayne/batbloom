@@ -253,9 +253,19 @@ class CourseTest {
         assertEquals(d(3, 11).atTime(0, 30).atZone(z), Doses.takenAt(pm, java.time.LocalTime.of(0, 30), now))
         // Taken early: 5 PM the same day
         assertEquals(d(3, 10).atTime(17, 0).atZone(z), Doses.takenAt(pm, java.time.LocalTime.of(17, 0), now))
-        // Never in the future: picked 10 PM while it's only 8:15 PM -> yesterday's 10 PM is too far, so today 10 PM is excluded
-        val early = d(3, 10).atTime(20, 15).atZone(z)
-        assertTrue(!Doses.takenAt(pm, java.time.LocalTime.of(22, 0), early).isAfter(early))
+    }
+
+    /** A time still to come today isn't saved as yesterday's, nor as taken in the future: it isn't accepted. */
+    @Test fun aTimeStillToComeIsNotTaken() {
+        val z = ZoneId.of("Asia/Kolkata")
+        fun taken(due: Int, picked: Int, now: java.time.LocalDateTime) = Doses.takenAt(d(3, 10).atTime(due, 0).atZone(z), java.time.LocalTime.of(picked, 0), now.atZone(z))
+        assertEquals("8 PM dose, 10 PM picked at 8:15 PM", null, taken(20, 22, d(3, 10).atTime(20, 15)))
+        assertEquals("8 PM dose, 9 AM picked at 8 AM", null, taken(20, 9, d(3, 10).atTime(8, 0)))
+        assertEquals("yesterday's, 1 AM picked at 12:30 AM", null, taken(20, 1, d(3, 11).atTime(0, 30)))
+        // Times that have come still count, on their own day.
+        assertEquals("8 PM dose taken at 7 AM", d(3, 10).atTime(7, 0).atZone(z), taken(20, 7, d(3, 10).atTime(8, 0)))
+        assertEquals("yesterday's, 10 PM picked at 12:30 AM", d(3, 10).atTime(22, 0).atZone(z), taken(20, 22, d(3, 11).atTime(0, 30)))
+        assertEquals("1 AM dose taken the evening before", d(3, 9).atTime(23, 0).atZone(z), taken(1, 23, d(3, 10).atTime(0, 30)))
     }
 
     @Test fun bestStreak() {

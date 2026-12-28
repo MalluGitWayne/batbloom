@@ -345,6 +345,50 @@ class ScreensTest {
         } finally { com.malluwayne.batbloom.meds.Meds.delete(app, id) }
     }
 
+    /** Before its time a dose can be logged as taken now, but not as taken at its time; after it, both. */
+    @Test fun aDoseIsNotLoggedAtATimeStillToCome() = kotlinx.coroutines.runBlocking {
+        val app = BatbloomApp.instance
+        val now = java.time.LocalDateTime.now().withSecond(0).withNano(0)
+        org.junit.Assume.assumeTrue("near midnight", now.hour in 2..21)
+        val zone = java.time.ZoneId.systemDefault()
+        val course = app.prefs.schedule.value
+        // Only this medication on the screen.
+        com.malluwayne.batbloom.quit.DoseAlarms.setCourseOn(app, false)
+        try {
+            for (hours in listOf(2L, -2L)) {
+                val at = now.plusHours(hours)
+                val id = com.malluwayne.batbloom.meds.Meds.save(app, com.malluwayne.batbloom.data.MedEntity(name = "Zzz pill", form = "Tablet", times = "${at.toLocalTime()}*1", startDate = now.toLocalDate().toString()))
+                fun log() = kotlinx.coroutines.runBlocking { app.db.meds().slotLogs(now.toLocalDate().toString(), now.toLocalDate().plusDays(1).toString()).firstOrNull { it.medId == id } }
+                try {
+                    tab("Meds")
+                    rule.waitUntil(5_000) { rule.onAllNodesWithText("Log").fetchSemanticsNodes().isNotEmpty() }
+                    rule.onAllNodesWithText("Log").onFirst().performScrollTo().performClick(); rule.waitForIdle()
+                    rule.onNodeWithText("Skip all").assertIsDisplayed()
+                    val label = com.malluwayne.batbloom.ui.timeFmt.format(at)
+                    org.junit.Assert.assertEquals("$hours h: its own time is offered", if (hours > 0) 0 else 1, rule.onAllNodes(androidx.compose.ui.test.hasTextExactly(label) and hasClickAction()).fetchSemanticsNodes().size)
+                    // In the morning, picking the same time PM: still to come, so it says so and stays at now.
+                    if (now.hour < 12 && hours > 0) {
+                        rule.onNodeWithText("Other…").performClick(); rule.waitForIdle()
+                        rule.onNodeWithText("PM").performClick()
+                        rule.onNodeWithText("OK").performClick(); rule.waitForIdle()
+                        rule.onNodeWithText("is still to come, so it can't be used.", substring = true).assertIsDisplayed()
+                        rule.onNodeWithText("Other…").assertIsDisplayed()
+                    }
+                    rule.onAllNodesWithText("Log").onLast().performClick()
+                    rule.waitUntil(5_000) { log() != null }
+                    org.junit.Assert.assertTrue(log()!!.actedAt <= System.currentTimeMillis())
+                    // Whatever asks for it, a time still to come becomes now.
+                    val dose = com.malluwayne.batbloom.meds.MedSchedule.dosesOn(listOf(app.db.meds().get(id)!!), now.toLocalDate()).single()
+                    com.malluwayne.batbloom.meds.Meds.undo(app, log()!!.id)
+                    com.malluwayne.batbloom.ui.logDoses(app, listOf(com.malluwayne.batbloom.ui.DoseItem.Med(dose, null) to com.malluwayne.batbloom.data.DoseStatus.TAKEN), now.plusHours(1).atZone(zone).toInstant().toEpochMilli())
+                    rule.waitUntil(5_000) { log() != null }
+                    org.junit.Assert.assertTrue("logged in the future", log()!!.actedAt <= System.currentTimeMillis())
+                } finally { com.malluwayne.batbloom.meds.Meds.delete(app, id) }
+                rule.waitForIdle()
+            }
+        } finally { app.prefs.setSchedule(course) }
+    }
+
     @Test fun addMedicationOpensAndCancels() {
         tab("Meds")
         rule.onNodeWithContentDescription("Add a medication").performClick(); rule.waitForIdle()

@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 class CourseTest {
@@ -137,6 +138,34 @@ class CourseTest {
         assertEquals(Doses.Missed.TakeNow, Doses.missedAdvice(now, nextPm, 4))
         assertEquals(Doses.Missed.Skip, Doses.missedAdvice(now.plusHours(2), nextPm, 4))
         assertEquals(Doses.Missed.TakeNow, Doses.missedAdvice(now, null, 4))
+    }
+
+    /** Dose times set no further apart than the "skip a late dose" hours: a dose on its own time is never "too late". */
+    @Test fun aDoseOnItsOwnTimeIsRemindedHoweverCloseTheNext() {
+        val day = d(3, 31)
+        fun at(h: Int, m: Int = 0) = day.atTime(h, m).atZone(zone)
+        val close = s.copy(amTime = LocalTime.of(8, 0), pmTime = LocalTime.of(11, 0))
+        val (am, pm) = close.slotsOn(day)
+        assertEquals(am, close.missedSlot(at(8), 4))
+        assertEquals(am, close.missedSlot(at(8, 40), 4))
+        assertFalse(close.tooLate(am, at(8, 40), 4))
+        // Late, with the next one close: skip it, as before. And only the evening one once that has come.
+        assertNull(close.missedSlot(at(9), 4))
+        assertTrue(close.tooLate(am, at(9), 4))
+        assertEquals(pm, close.missedSlot(at(11), 4))
+        assertTrue(close.tooLate(am, at(11), 4))
+        // It reminds again while the dose counts as on time, then stops.
+        assertEquals(at(8, 30), Doses.remindAgainAt(at(8), at(8), 30, at(11), 4))
+        assertNull(Doses.remindAgainAt(at(8), at(8, 30), 30, at(11), 4))
+        // Over midnight: 10 PM, then 1 AM.
+        val night = s.copy(amTime = LocalTime.of(1, 0), pmTime = LocalTime.of(22, 0))
+        val late = night.slotsOn(day).last()
+        assertEquals(late, night.missedSlot(at(22), 4))
+        assertNull(night.missedSlot(at(23), 4))
+        // An hour apart: on time ends half-way, so the two are never both offered.
+        val hour = s.copy(amTime = LocalTime.of(8, 0), pmTime = LocalTime.of(9, 0))
+        assertEquals(hour.slotsOn(day).first(), hour.missedSlot(at(8, 29), 4))
+        assertNull(hour.missedSlot(at(8, 30), 4))
     }
 
     @Test fun remindAgainRule() {

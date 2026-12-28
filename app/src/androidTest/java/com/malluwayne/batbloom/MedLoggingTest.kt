@@ -316,6 +316,28 @@ class MedLoggingTest {
         assertEquals("2 doses passed without a reminder", note()?.getString("android.title"))
     }
 
+    /** Course doses three hours apart: each gets its reminder at its time, not a note that it was missed. */
+    @Test fun courseDosesCloseTogetherAreBothReminded() = runBlocking {
+        val course = app.prefs.schedule.value
+        val log = com.malluwayne.batbloom.meds.ReminderLog.course(ctx)
+        val zone = java.time.ZoneId.systemDefault()
+        val day = today.plusDays(3)
+        try {
+            app.prefs.setSchedule(com.malluwayne.batbloom.quit.DoseSchedule(today, mg = List(3) { 1.0 to 1.0 }, amTime = LocalTime.of(8, 0), pmTime = LocalTime.of(11, 0)))
+            clearAll()
+            log.set("$day-AM")
+            DoseAlarms.remindAndSetNext(ctx, day.atTime(8, 0, 1).atZone(zone))
+            waitUntil { showing("morning dose") }
+            assertTrue(note() == null)
+            assertEquals("$day-PM", log.awaited())
+            DoseAlarms.remindAndSetNext(ctx, day.atTime(11, 0, 1).atZone(zone))
+            waitUntil { showing("evening dose") }
+            assertEquals("nothing is logged", null to null, app.repo.doseStatus("$day-AM") to app.repo.doseStatus("$day-PM"))
+        } finally {
+            app.prefs.setSchedule(course); log.clear(); DoseAlarms.remindAndSetNext(ctx)
+        }
+    }
+
     /** 8 PM moved to 6 PM at 7 PM: no alarm comes for 6 PM any more, so the reminder shows right away. */
     @Test fun movingADoseToATimeAlreadyPastRemindsAtOnce() = runBlocking {
         val log = com.malluwayne.batbloom.meds.ReminderLog.meds(ctx)

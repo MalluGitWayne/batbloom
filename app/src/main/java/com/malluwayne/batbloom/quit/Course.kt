@@ -91,7 +91,7 @@ data class DoseSchedule(
         val due = timeOf(slot, now.zone)
         if (due.isAfter(now)) return false
         val next = slotsFrom(slot.date).map { timeOf(it, now.zone) }.firstOrNull { it.isAfter(due) }
-        return Doses.missedAdvice(now, next, closeHours) == Doses.Missed.Skip
+        return Doses.tooLate(due, now, next, closeHours)
     }
 
     /**
@@ -103,8 +103,7 @@ data class DoseSchedule(
         val last = slotsFrom(now.toLocalDate().minusDays(1)).takeWhile { !timeOf(it, now.zone).isAfter(now) }.lastOrNull()
             ?: return null
         if (now.isAfter(timeOf(last, now.zone).plusHours(windowHours))) return null
-        val next = nextSlot(now)?.let { timeOf(it, now.zone) }
-        return if (Doses.missedAdvice(now, next, closeHours) == Doses.Missed.Skip) null else last
+        return if (tooLate(last, now, closeHours)) null else last
     }
 }
 
@@ -149,8 +148,18 @@ object Doses {
     ): ZonedDateTime? {
         val at = now.plusMinutes(minutes)
         if (at.isAfter(due.plusHours(windowHours))) return null
-        if (closeHours != null && missedAdvice(at, next, closeHours) == Missed.Skip) return null
+        if (closeHours != null && tooLate(due, at, next, closeHours)) return null
         return at
+    }
+
+    /**
+     * Whether a dose due at [due] is so late by [now] that the advice is to skip it. Not while it's still on time: for
+     * an hour, or half-way to the next dose if that's sooner. Dose times can be set closer together than [closeHours].
+     */
+    fun tooLate(due: ZonedDateTime, now: ZonedDateTime, next: ZonedDateTime?, closeHours: Int): Boolean {
+        if (next == null) return false
+        val onTime = minOf(Duration.ofHours(1), Duration.between(due, next).dividedBy(2))
+        return now >= due + onTime && missedAdvice(now, next, closeHours) == Missed.Skip
     }
 
     fun missedAdvice(now: ZonedDateTime, next: ZonedDateTime?, closeHours: Int): Missed =

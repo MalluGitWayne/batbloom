@@ -308,6 +308,7 @@ class MedLoggingTest {
         MedAlarms.markAll(ctx, dose().at, DoseStatus.TAKEN)
         waitUntil { showing("Test med logged as taken") }
         assertTrue("the note about the missed dose is gone", note() != null)
+        Thread.sleep(2000) // Android drops updates of a notification while an app posts more than 5 a second, as these tests do
         missed.tell(ctx, listOf(dose(2)))
         waitUntil { note()?.getString("android.title") == "2 doses passed without a reminder" }
         assertTrue("Undo is gone", showing("Test med logged as taken"))
@@ -430,6 +431,55 @@ class MedLoggingTest {
         } finally {
             log.later().keys.forEach { log.setLater(it, null) }
             app.prefs.setSchedule(course); log.clear(); DoseAlarms.remindAndSetNext(ctx)
+        }
+    }
+
+    /** Snoozed or swiped: it comes back at its time, whatever the phone or its clock does meanwhile, and is never lost. */
+    @Test fun aSnoozedMedicationComesBackAtItsTime() = runBlocking {
+        add(times = "08:00*1")
+        val log = com.malluwayne.batbloom.meds.ReminderLog.meds(ctx)
+        val zone = java.time.ZoneId.systemDefault()
+        val day = today.plusDays(3)
+        val due = day.atTime(8, 0)
+        val snooze = app.prefs.snoozeMinutes.value.toLong()
+        fun ms(t: LocalDateTime) = t.atZone(zone).toInstant().toEpochMilli()
+        fun up() = showing("Test med") || showing("8:00 AM medications")
+        fun put(at: LocalDateTime) { clearAll(); log.set(null); MedAlarms.snooze(ctx, due, at) }
+        try {
+            // Restarts and small clock corrections before its time: it stays away, and its time stays.
+            put(day.atTime(8, 10))
+            MedAlarms.catchUp(ctx, day.atTime(8, 11)); MedAlarms.catchUp(ctx, day.atTime(8, 9)); Thread.sleep(400)
+            assertTrue("came back early", !up())
+            assertEquals(ms(day.atTime(8, 10).plusMinutes(snooze)), log.later()["$due"])
+            // The phone was off at its time: it comes when it's on again, once, with its date.
+            MedAlarms.catchUp(ctx, day.atTime(8, 12).plusMinutes(snooze)); waitUntil { up() }
+            assertTrue(log.later().isEmpty())
+            assertEquals(1, ctx.getSystemService(NotificationManager::class.java).activeNotifications.size)
+            // Snoozed more than 3 hours late, and over midnight: not lost either, and it says which day.
+            put(day.atTime(23, 58))
+            MedAlarms.catchUp(ctx, day.plusDays(1).atTime(0, 1)); Thread.sleep(400); assertTrue(!up())
+            MedAlarms.catchUp(ctx, day.plusDays(1).atTime(0, 5).plusMinutes(snooze)); waitUntil { up() }
+            assertTrue(showing("8:00 AM medications · yesterday"))
+            // The clock jumps days ahead: it isn't dropped.
+            put(day.atTime(8, 10)); MedAlarms.scheduleNext(ctx, day.plusDays(5).atTime(7, 0)); waitUntil { up() }
+            // Set back two hours, but still after the dose: no longer away than a snooze.
+            put(day.atTime(10, 30)); MedAlarms.catchUp(ctx, day.atTime(8, 30)); Thread.sleep(400); assertTrue(!up())
+            assertEquals(ms(day.atTime(8, 30).plusMinutes(snooze)), log.later()["$due"])
+            // Set back to before the dose: reminded at the dose's own time.
+            put(day.atTime(8, 10)); MedAlarms.catchUp(ctx, day.atTime(7, 0)); Thread.sleep(400); assertTrue(!up())
+            assertTrue(log.later().isEmpty()); assertEquals("$due", log.awaited())
+            // Swiped away: the same, but not more than 3 hours after the dose.
+            clearAll(); log.set(null)
+            MedAlarms.swiped(ctx, due, day.atTime(8, 10)); assertEquals(ms(day.atTime(8, 10).plusMinutes(snooze)), log.later()["$due"])
+            MedAlarms.catchUp(ctx, day.atTime(8, 11)); Thread.sleep(400); assertTrue(!up())
+            // Logged meanwhile: it stays away.
+            Meds.mark(ctx, MedDose(med(), day, LocalTime.of(8, 0), 1.0), DoseStatus.SKIPPED); assertTrue(log.later().isEmpty())
+            MedAlarms.catchUp(ctx, day.atTime(8, 40)); Thread.sleep(400); assertTrue(!up())
+            MedAlarms.swiped(ctx, due, day.atTime(11, 5)); assertTrue(log.later().isEmpty())
+            assertEquals("only what was logged by hand", 1, app.db.meds().slotLogs(today.toString(), day.plusDays(9).toString()).count { it.medId == id })
+        } finally {
+            log.later().keys.forEach { log.setLater(it, null) }
+            MedAlarms.scheduleNext(ctx)
         }
     }
 

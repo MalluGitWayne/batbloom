@@ -341,4 +341,15 @@ class ReviewFixesTest {
         assertNull(MedSchedule.nextTime(listOf(gap), start.plusDays(101).atTime(9, 0)))
         assertEquals(start.plusDays(30).atTime(8, 0), MedSchedule.nextTime(listOf(med("Interval", interval = 30)), start.atTime(8, 0)))
     }
+
+    /** All times in minutes here: due at 0, snoozed at 10 for 15, so it comes back at 25. */
+    @Test fun aSnoozeKeepsItsTimeWhenTheClockChanges() {
+        fun back(at: Int, now: Int, due: Int = 0) = com.malluwayne.batbloom.meds.ReminderLog.comesBack(at * 60_000L, due * 60_000L, now * 60_000L, 15)?.div(60_000L)?.toInt()
+        assertEquals("an ordinary restart", 25, back(25, now = 12))
+        assertEquals("past already: shown by whoever asked", 25, back(25, now = 500))
+        assertEquals("a small correction backwards", 25, back(25, now = 3))
+        assertEquals("a full hour's snooze is fine", 70, back(70, now = 10))
+        assertEquals("set back two hours", 45, back(165, now = 30))
+        assertNull("before the dose", back(25, now = -1))
+    }
 }

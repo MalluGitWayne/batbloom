@@ -32,6 +32,16 @@ class ReminderLog(context: Context, private val name: String) {
 
     companion object {
         private val LOCK = Any()
+        private const val HOUR = 60 * 60_000L
+
+        /**
+         * When a reminder put off until [at] comes back, looked at again at [now] (all in milliseconds). The clock may
+         * have been set back meanwhile: a dose now still to come is reminded about in its own time (null), and one that
+         * would stay away longer than the longest snooze, an hour, comes back after [snoozeMin].
+         */
+        fun comesBack(at: Long, due: Long, now: Long, snoozeMin: Int): Long? =
+            if (due > now) null else if (at > now + HOUR) now + snoozeMin * 60_000L else at
+
         fun meds(c: Context) = ReminderLog(c, "meds")
         fun course(c: Context) = ReminderLog(c, "course")
     }

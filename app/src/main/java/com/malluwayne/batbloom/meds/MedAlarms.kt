@@ -244,15 +244,23 @@ object MedAlarms {
     private fun againPi(context: Context, at: LocalDateTime) = pi(context, ACTION_DUE, at.toString(), notifId(at) + 5, followUp = true)
 
     /** Reminds again about [at] in [minutes], unless that's more than 3 hours after the dose time. */
-    fun remindAgain(context: Context, at: LocalDateTime, minutes: Long, force: Boolean = false) {
-        val zone = ZoneId.systemDefault()
-        val now = java.time.ZonedDateTime.now(zone)
-        val time = if (force) now.plusMinutes(minutes)
-            else com.malluwayne.batbloom.quit.Doses.remindAgainAt(at.atZone(zone), now, minutes, windowHours = REMIND_FOR_HOURS) ?: return
-        ExactAlarms.set(context, time.toInstant().toEpochMilli(), againPi(context, at))
+    private fun remindAgain(context: Context, at: LocalDateTime, minutes: Long) {
+        val time = againAt(at, LocalDateTime.now(), minutes) ?: return
+        ExactAlarms.set(context, time, againPi(context, at))
+    }
+
+    private fun againAt(at: LocalDateTime, now: LocalDateTime, minutes: Long): Long? = ZoneId.systemDefault().let { zone ->
+        com.malluwayne.batbloom.quit.Doses.remindAgainAt(at.atZone(zone), now.atZone(zone), minutes, windowHours = REMIND_FOR_HOURS)?.toInstant()?.toEpochMilli()
+    }
+
+    /** The reminder comes back at [time]. Written down, so a restart, an app update or a clock change can't lose or hurry it. */
+    private fun putOff(context: Context, at: LocalDateTime, time: Long) {
+        ReminderLog.meds(context).setLater(at.toString(), time)
+        ExactAlarms.set(context, time, againPi(context, at))
     }
 
     private fun stopReminding(context: Context, at: LocalDateTime) {
+        ReminderLog.meds(context).setLater(at.toString(), null)
         NotificationManagerCompat.from(context).cancel(notifId(at))
         ExactAlarms.cancel(context, againPi(context, at))
     }
@@ -265,6 +273,7 @@ object MedAlarms {
     suspend fun scheduleNext(context: Context, now: LocalDateTime = LocalDateTime.now()) = MissedDoses.lock.withLock {
         // Whatever happens to the doses that are due, the next must still be set.
         Trouble.guard(context, Trouble.REMINDER) { remindOverdue(context, now) }
+        Trouble.guard(context, Trouble.REMINDER) { restoreLater(context, now) }
         // From the same [now]: a dose that came due meanwhile is set with a time just past, and comes at once.
         Trouble.guard(context, Trouble.REMINDER) { setNext(context, now) }
         Unit
@@ -278,6 +287,23 @@ object MedAlarms {
         val (old, recent) = MedSchedule.timesBetween(app(context).db.meds().allNow(), from, now).partition { now.isAfter(it.plusHours(REMIND_FOR_HOURS)) }
         MissedDoses.tell(context, old.flatMap { at -> Meds.openAt(context, at).map { MissedDoses.Dose(at, it.med.name) } }, earlier = from != first)
         recent.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
+    }
+
+    /** Sets put-off reminders again: a restart of the phone, an app update or a forced stop takes their alarms away. */
+    private suspend fun restoreLater(context: Context, now: LocalDateTime) {
+        val log = ReminderLog.meds(context)
+        log.later().forEach { (key, until) ->
+            val at = runCatching { LocalDateTime.parse(key) }.getOrNull()
+            val back = at?.let { ReminderLog.comesBack(until, millis(it), millis(now), app(context).prefs.snoozeMinutes.value) }
+            when {
+                at == null || !on(context) || Meds.openAt(context, at).isEmpty() -> log.setLater(key, null)
+                // The clock went back to before the dose: the alarm for the next dose reminds about it.
+                back == null -> { log.setLater(key, null); ExactAlarms.cancel(context, againPi(context, at)) }
+                // Well past: its alarm was lost. (Only just past, it's being delivered right now.)
+                back < millis(now) - 60_000 -> notifyDue(context, at, followUp = true, today = now.toLocalDate())
+                else -> putOff(context, at, back)
+            }
+        }
     }
 
     private suspend fun setNext(context: Context, now: LocalDateTime) {
@@ -294,17 +320,19 @@ object MedAlarms {
 
     /**
      * After a reboot or clock change: reminds about what passed meanwhile ([scheduleNext]), and shows again the reminders
-     * of the last 3 hours that a restart took away, unless they're logged or still showing.
+     * of the last 3 hours that a restart took away, unless they're logged, still showing or put off until later.
      */
     suspend fun catchUp(context: Context, now: LocalDateTime = LocalDateTime.now()) {
         scheduleNext(context, now)
         if (!on(context)) return
         val meds = app(context).db.meds().allNow()
         val times = MedSchedule.missedTimes(meds, now, REMIND_FOR_HOURS)
-        times.filter { !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
+        val later = ReminderLog.meds(context).later()
+        times.filter { it.toString() !in later && !DoseAlarms.isShowing(context, notifId(it)) }.forEach { notifyDue(context, it, followUp = false) }
     }
 
     suspend fun notifyDue(context: Context, at: LocalDateTime, followUp: Boolean, today: java.time.LocalDate = java.time.LocalDate.now()) {
+        ReminderLog.meds(context).setLater(at.toString(), null) // it's here
         // A follow-up or snooze set before reminders (or the Meds tab) were switched off still arrives: ignore it.
         if (!on(context)) return
         val open = Meds.openAt(context, at)
@@ -483,9 +511,14 @@ object MedAlarms {
         com.malluwayne.batbloom.Notify.post(context, 3999, n)
     }
 
-    fun snooze(context: Context, at: LocalDateTime) {
+    fun snooze(context: Context, at: LocalDateTime, now: LocalDateTime = LocalDateTime.now()) {
+        putOff(context, at, millis(now.plusMinutes(app(context).prefs.snoozeMinutes.value.toLong()))) // first set, then taken away
         NotificationManagerCompat.from(context).cancel(notifId(at))
-        remindAgain(context, at, app(context).prefs.snoozeMinutes.value.toLong(), force = true)
+    }
+
+    /** Swiped away: not a "no", just "later", up to 3 hours after the dose time. */
+    fun swiped(context: Context, at: LocalDateTime, now: LocalDateTime = LocalDateTime.now()) {
+        againAt(at, now, app(context).prefs.snoozeMinutes.value.toLong())?.let { putOff(context, at, it) }
     }
 }
 
@@ -515,7 +548,7 @@ class MedReceiver : BroadcastReceiver() {
                     MedAlarms.ACTION_TEST -> MedAlarms.postTest(context)
                     MedAlarms.ACTION_ROUNDUP -> { Trouble.guard(context, Trouble.REMINDER) { MedAlarms.postRoundup(context) }; MedAlarms.scheduleNext(context) }
                     // Swiped away: not a "no", just "later".
-                    MedAlarms.ACTION_DISMISSED -> at?.let { Trouble.guard(context, Trouble.REMINDER) { if (Meds.openAt(context, it).isNotEmpty()) MedAlarms.remindAgain(context, it, app.prefs.snoozeMinutes.value.toLong()) } }
+                    MedAlarms.ACTION_DISMISSED -> at?.let { Trouble.guard(context, Trouble.REMINDER) { if (Meds.openAt(context, it).isNotEmpty()) MedAlarms.swiped(context, it) } }
                 }
             } finally {
                 pending.finish()

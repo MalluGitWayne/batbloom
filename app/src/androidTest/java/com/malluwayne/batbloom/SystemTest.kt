@@ -18,6 +18,7 @@ import com.malluwayne.batbloom.meds.MedAlarms
 import com.malluwayne.batbloom.meds.MedSchedule
 import com.malluwayne.batbloom.meds.Meds
 import com.malluwayne.batbloom.meds.ReminderLog
+import com.malluwayne.batbloom.quit.DoseAlarms
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,6 +75,34 @@ class SystemTest {
             assertFalse(showing("Lost med"))
         } finally {
             Meds.delete(ctx, id); app.prefs.setReminders(was)
+        }
+    }
+
+    /** A clock change, an app update or a restart: a snoozed reminder waits its time, of a medication and of the course. */
+    @Test fun aSnoozedReminderWaitsThroughAClockChangeOrUpdate() = runBlocking {
+        val at = LocalDateTime.now().minusMinutes(20).truncatedTo(ChronoUnit.MINUTES)
+        assumeTrue("just after midnight", at.toLocalDate() == LocalDate.now())
+        val was = app.prefs.reminders.value
+        val course = app.prefs.schedule.value
+        app.prefs.setReminders(true)
+        val id = Meds.save(ctx, MedEntity(name = "Snoozed med", form = "Tablet", times = "${LocalTime.from(at)}*1", startDate = LocalDate.now().toString()))
+        val key = "${LocalDate.now()}-AM"
+        try {
+            app.prefs.setSchedule(com.malluwayne.batbloom.quit.DoseSchedule(LocalDate.now().minusDays(20), amTime = LocalTime.from(at), pmTime = LocalTime.from(at).plusHours(12)))
+            clear()
+            MedAlarms.notifyDue(ctx, at, followUp = false)
+            assertTrue(shows("Snoozed med"))
+            MedAlarms.snooze(ctx, at)
+            MedAlarms.catchUp(ctx); Thread.sleep(400)
+            val med = showing("Snoozed med") || showing("medications")
+            DoseAlarms.notifyDose(ctx, DoseAlarms.slotFor(ctx, key)!!)
+            assertTrue(shows("morning dose"))
+            DoseAlarms.snooze(ctx, key)
+            DoseAlarms.catchUp(ctx); Thread.sleep(400)
+            assertEquals("back at once: medication, course", false to false, med to showing("morning dose"))
+        } finally {
+            Meds.delete(ctx, id); DoseAlarms.setCourseOn(ctx, false); app.prefs.setSchedule(course); app.prefs.setReminders(was)
+            ReminderLog.course(ctx).clear(); DoseAlarms.remindAndSetNext(ctx)
         }
     }
 

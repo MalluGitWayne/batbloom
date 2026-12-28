@@ -114,11 +114,16 @@ object DoseAlarms {
         val log = ReminderLog.course(context)
         log.later().forEach { (key, at) ->
             val slot = slotFor(context, key)
+            val back = slot?.let {
+                ReminderLog.comesBack(at, app(context).prefs.schedule.value.timeOf(it, now.zone).toInstant().toEpochMilli(), now.toInstant().toEpochMilli(), app(context).prefs.snoozeMinutes.value)
+            }
             when {
                 slot == null || !app(context).prefs.reminders.value || app(context).repo.doseStatus(key) != null -> log.setLater(key, null)
+                // The clock went back to before the dose: the alarm for the next dose reminds about it.
+                back == null -> { log.setLater(key, null); ExactAlarms.cancel(context, againPi(context, key)) }
                 // Well past: its alarm was lost. (Only just past, it's being delivered right now.)
-                at < now.toInstant().toEpochMilli() - 60_000 -> notifyDose(context, slot, now)
-                else -> ExactAlarms.set(context, at, againPi(context, key))
+                back < now.toInstant().toEpochMilli() - 60_000 -> notifyDose(context, slot, now)
+                else -> { log.setLater(key, back); ExactAlarms.set(context, back, againPi(context, key)) }
             }
         }
     }
@@ -165,15 +170,16 @@ object DoseAlarms {
 
     /**
      * After a reboot or clock change: reminds about what passed meanwhile, and shows again the latest reminder that a
-     * restart took away, if the dose is still worth taking and not logged or still showing.
+     * restart took away, if the dose is still worth taking and not logged, still showing or put off until later.
      */
-    suspend fun catchUp(context: Context) {
-        remindAndSetNext(context)
+    suspend fun catchUp(context: Context, now: ZonedDateTime = ZonedDateTime.now()) {
+        remindAndSetNext(context, now)
         val a = app(context)
         if (!a.prefs.reminders.value) return
-        val slot = a.prefs.schedule.value.missedSlot(ZonedDateTime.now(), a.prefs.closeHours.value) ?: return
+        val slot = a.prefs.schedule.value.missedSlot(now, a.prefs.closeHours.value) ?: return
+        if (slot.key in ReminderLog.course(context).later()) return
         if (a.repo.doseStatus(slot.key) != null || isShowing(context, notifId(slot.key))) return
-        notifyDose(context, slot)
+        notifyDose(context, slot, now)
     }
 
     fun isShowing(context: Context, id: Int): Boolean =
